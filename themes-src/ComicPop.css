@@ -1,0 +1,11 @@
+:root { --bg: #ffde21; --glass: rgba(255, 255, 255, .88); --glass-strong: #fff; --edge: #000; --edge-w: 3px; --hl: #ffe95c;
+  --card: #fff; --blur: 0px; --radius: 6px; --lift: 8px 8px 0 #000; }
+body::before { inset: 0; background: radial-gradient(circle, rgba(230, 30, 60, .55) 2.2px, transparent 2.6px) 0 0 / 14px 14px,
+  repeating-conic-gradient(from 0deg at 50% 120%, #ffde21 0 6deg, #ffd000 6deg 12deg); }
+.Root__main-view, .Root__nav-bar > *, .Root__now-playing-bar { box-shadow: 6px 6px 0 #000; }
+.main-card-card { box-shadow: 5px 5px 0 #000; }
+.main-card-card:hover { transform: rotate(-1.5deg) translate(-3px, -3px); }
+h1, h2, .main-entityHeader-title span { font-family: "Bangers", "Impact", "Arial Black", sans-serif !important; color: #fff !important; letter-spacing: .03em;
+  -webkit-text-stroke: 2px #000; text-shadow: 5px 5px 0 #e61e3c; transform: rotate(-1.5deg); display: inline-block; }
+[data-testid="control-button-playpause"] { background: #e61e3c !important; border: 3px solid #000 !important; box-shadow: 4px 4px 0 #000 !important; }
+.main-image-image, .main-cardImage-image { border: 3px solid #000; filter: saturate(1.6) contrast(1.15); }

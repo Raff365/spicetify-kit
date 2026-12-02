@@ -53,6 +53,139 @@
     ]
   },
   {
+    "name": "Vaporwave",
+    "description": "Animated synthwave sunset with a scrolling neon grid floor and chrome headings.",
+    "preview": "previews/vaporwave.svg",
+    "readme": "README.md",
+    "usercss": "themes/Vaporwave/user.css",
+    "schemes": "themes/Vaporwave/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "synthwave",
+      "dark"
+    ]
+  },
+  {
+    "name": "Aurora",
+    "description": "Drifting northern lights behind frosted glass panels.",
+    "preview": "previews/aurora.svg",
+    "readme": "README.md",
+    "usercss": "themes/Aurora/user.css",
+    "schemes": "themes/Aurora/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "glass",
+      "dark"
+    ]
+  },
+  {
+    "name": "Holo Foil",
+    "description": "Light iridescent theme: a slowly turning holographic backdrop and foil shine sweeping across every card.",
+    "preview": "previews/holofoil.svg",
+    "readme": "README.md",
+    "usercss": "themes/HoloFoil/user.css",
+    "schemes": "themes/HoloFoil/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "light",
+      "holographic"
+    ]
+  },
+  {
+    "name": "Deep Space",
+    "description": "Endless starfield flight with glowing nebulas and a distant sun.",
+    "preview": "previews/deepspace.svg",
+    "readme": "README.md",
+    "usercss": "themes/DeepSpace/user.css",
+    "schemes": "themes/DeepSpace/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "space",
+      "dark"
+    ]
+  },
+  {
+    "name": "Lava Lamp",
+    "description": "Molten blobs rising and sinking behind soft rounded glass.",
+    "preview": "previews/lavalamp.svg",
+    "readme": "README.md",
+    "usercss": "themes/LavaLamp/user.css",
+    "schemes": "themes/LavaLamp/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "warm",
+      "dark"
+    ]
+  },
+  {
+    "name": "Blueprint",
+    "description": "Technical drawing: grid paper, monospace type, dashed frames and a scanning light.",
+    "preview": "previews/blueprint.svg",
+    "readme": "README.md",
+    "usercss": "themes/Blueprint/user.css",
+    "schemes": "themes/Blueprint/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "animated",
+      "mono",
+      "blue"
+    ]
+  },
+  {
+    "name": "Comic Pop",
+    "description": "Comic book pages: halftone dots, sunburst, thick ink outlines and hard drop shadows.",
+    "preview": "previews/comicpop.svg",
+    "readme": "README.md",
+    "usercss": "themes/ComicPop/user.css",
+    "schemes": "themes/ComicPop/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "light",
+      "comic",
+      "bold"
+    ]
+  },
+  {
     "name": "Hotkeys",
     "description": "Alt+L like, Alt+C copy Artist - Title, Alt+S shuffle, Alt+R repeat, Alt+M mute, Alt+Left/Right seek 10s.",
     "preview": "previews/hotkeys.svg",

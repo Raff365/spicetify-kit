@@ -1,0 +1,12 @@
+:root { --bg: #e9ecf3; --glass: rgba(255, 255, 255, .45); --glass-strong: rgba(255, 255, 255, .92); --edge: rgba(255, 255, 255, .9); --hl: rgba(255, 255, 255, .5);
+  --card: rgba(255, 255, 255, .35); --blur: 22px; --radius: 22px; --lift: 0 20px 40px rgba(120, 100, 200, .25); }
+body::before { inset: -50%; background: conic-gradient(from 0deg, #ffd6f2, #d6ecff, #d9ffe0, #fff6c9, #ead6ff, #ffd6f2); filter: blur(60px) saturate(1.3); animation: hf-spin 40s linear infinite; }
+@keyframes hf-spin { to { transform: rotate(360deg); } }
+.main-card-card { position: relative; overflow: hidden; }
+.main-card-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: .55;
+  background: linear-gradient(115deg, transparent 20%, #ff9ad5 35%, #9ad8ff 45%, #c2ffb0 55%, #fff59a 65%, transparent 80%); background-size: 250% 250%; animation: hf-foil 6s linear infinite; }
+.main-card-card:hover::after { animation-duration: 1.5s; opacity: .9; }
+@keyframes hf-foil { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+h1, .main-entityHeader-title span { background: linear-gradient(115deg, #8a5cff, #ff5ca8, #2fb8ff, #3fd98a, #8a5cff); background-size: 300% auto; -webkit-background-clip: text;
+  color: transparent !important; animation: hf-foil 8s linear infinite; }
+.main-image-image, .main-cardImage-image { border-radius: 16px !important; }

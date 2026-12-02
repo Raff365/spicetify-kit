@@ -6,6 +6,15 @@ Themes, extensions and custom apps for [Spicetify](https://spicetify.app).
 - **Terminal**: monospace phosphor CRT with scanlines. Schemes: Base (green), Amber.
 - **Midnight Neon**: dark violet with neon glow. Schemes: Base (pink), Cyan.
 - **Paper**: warm light theme with serif headings. Schemes: Base, Sage.
+- **Vaporwave**: synthwave sunset with a moving neon perspective grid and chrome headings.
+- **Aurora**: drifting northern lights behind frosted glass.
+- **Holo Foil**: light iridescent backdrop that slowly turns, with a foil shine sweeping over every card.
+- **Deep Space**: endless starfield flight, glowing nebulas and a distant sun.
+- **Lava Lamp**: molten blobs rising and sinking behind soft rounded glass.
+- **Blueprint**: grid paper, monospace type, dashed frames and a scanning light.
+- **Comic Pop**: halftone dots, sunburst, thick ink outlines and hard drop shadows.
+
+The animated themes are built from `themes-src/` (shared glass base + one file per theme): edit there and run `node build-themes.js`. All animations stop if Windows "Show animations" is off (prefers-reduced-motion).
 
 Install from the Marketplace Themes tab, or copy `themes/<Name>` into your Spicetify `Themes` folder and run
 `spicetify config current_theme <Name> && spicetify apply`.
