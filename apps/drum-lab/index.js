@@ -125,56 +125,140 @@ function dlHit(kind, vel = 1) {
   })[kind]?.();
 }
 
+// "How to play" view: scrolling note lane with a fixed playhead, a loudness waveform with the current section boxed,
+// step-by-step layers (kick, + snare, + cymbals, full) with captions, and a top-down kit that lights up on each hit.
+const DL_PX = 150, DL_RH = 54;
+const DL_LAYERS = [
+  { name: "Kick", rows: ["kick"] },
+  { name: "Snare", rows: ["kick", "snare"] },
+  { name: "Cymbals", rows: ["kick", "snare", "hihat", "openhat", "ride", "crash"] },
+  { name: "Full groove", rows: null },
+];
+const DL_NAME = Object.fromEntries(DL_ROWS.map(([k, l]) => [k, l.toLowerCase()]));
+const dlHas = (p) => /[xXo]/.test(p || "");
+
+// Count a row out loud: "on 2 and 4", "in steady 1/8 notes".
+function dlSay(p) {
+  const n = p.length, hits = [...p].map((c, i) => (c === "x" || c === "X" ? i : -1)).filter((i) => i >= 0);
+  if (!hits.length) return "";
+  if (hits.length === n) return "in steady 1/16 notes";
+  if (hits.length === n / 2 && hits.every((i) => i % 2 === 0)) return "in steady 1/8 notes";
+  if (hits.length === n / 4 && hits.every((i) => i % 4 === 0)) return "on every beat";
+  const w = hits.map((i) => { const b = Math.floor(i / 4) + 1; return [`${b}`, `the e of ${b}`, `the & of ${b}`, `the a of ${b}`][i % 4]; });
+  return "on " + (w.length === 1 ? w[0] : w.slice(0, -1).join(", ") + " and " + w[w.length - 1]);
+}
+function dlCaption(part, layer) {
+  const P = part.pattern;
+  if (layer === 0) return dlHas(P.kick) ? `Start with the kick ${dlSay(P.kick)}` : "No kick in this part. Count it in and listen.";
+  if (layer === 1) return dlHas(P.snare) ? `Bring in the snare ${dlSay(P.snare)}` : "No snare in this part, keep the kick going.";
+  if (layer === 2) {
+    const keep = ["ride", "hihat", "openhat"].find((k) => dlHas(P[k])), out = [];
+    if (dlHas(P.crash)) out.push(P.crash[0] !== "-" ? "Crash on 1" : `Crash ${dlSay(P.crash)}`);
+    if (keep) out.push(`${DL_NAME[keep]} ${dlSay(P[keep])}`);
+    return out.length ? out.join(", then ").replace(/^./, (c) => c.toUpperCase()) : "No cymbals in this part.";
+  }
+  return part.notes;
+}
+
+// Where beat k sits: its place in the bar and its section.
+function dlBeat(a, bpb, k) {
+  if (a?.beats?.length) {
+    const b = a.beats[k]; if (!b) return null;
+    const bar = a.bars?.[Math.max(0, dlIdx(a.bars, b.start + 0.02))], first = bar ? dlIdx(a.beats, bar.start + 0.02) : 0;
+    return { inBar: (((k - first) % bpb) + bpb) % bpb, sec: a.sections ? dlIdx(a.sections, b.start + 0.01) : -1 };
+  }
+  return k < 0 ? null : { inBar: k % bpb, sec: -1 };
+}
+
+function DlKit({ hits }) {
+  const on = (k) => (hits.includes(k) || (k === "hihat" && hits.includes("openhat")) ? " hit" : "");
+  const drum = (k, cx, cy, r, lab) => dh("g", { key: k, className: "dk-d" + on(k) }, dh("circle", { cx, cy, r }), dh("circle", { cx, cy, r: r * 0.78, className: "dk-head" }), dh("text", { x: cx, y: cy + 4 }, lab));
+  const cym = (k, cx, cy, r, lab) => dh("g", { key: k, className: "dk-c" + on(k) }, dh("circle", { cx, cy, r }), dh("circle", { cx, cy, r: r * 0.55, className: "dk-ring" }), dh("text", { x: cx, y: cy + 4 }, lab));
+  return dh("svg", { className: "dl-kit", viewBox: "0 0 420 240" },
+    dh("g", { className: "dk-d" + on("kick") }, dh("rect", { x: 150, y: 140, width: 120, height: 84, rx: 14 }), dh("text", { x: 210, y: 192 }, "KICK")),
+    drum("tom", 210, 100, 32, "TOM"), drum("snare", 108, 172, 38, "SNARE"), drum("floor", 330, 180, 44, "FLOOR"),
+    cym("hihat", 42, 118, 36, "HATS"), cym("crash", 112, 52, 46, "CRASH"), cym("ride", 336, 66, 54, "RIDE"));
+}
+
 const dlCss = `
-.dl{position:relative;min-height:100vh;color:#fff;background:#050507;overflow:hidden}
-.dl-bgart{position:absolute;inset:-80px;background-size:cover;background-position:center;filter:blur(70px) saturate(1.6) brightness(.45);transform:scale(1.2);transition:background-image .6s}
-.dl-vig{position:absolute;inset:0;background:radial-gradient(ellipse at top,transparent 0,rgba(5,5,7,.6) 55%,#050507 100%)}
-.dl-in{position:relative;z-index:1;padding:44px 44px 80px;max-width:1300px;margin:0 auto}
-.dl-top{display:flex;gap:30px;align-items:center}
-.dl-cover{width:170px;height:170px;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6);object-fit:cover}
+.dl{position:relative;min-height:100vh;color:#fff;background:#050507;--dla:#ffd21f;--dlg:#5be32b;--dlb:#2f7bff}
+.dl-hero{position:relative;height:310px;overflow:hidden}
+.dl-hero .art{position:absolute;inset:-10px;background-size:cover;background-position:center 30%;filter:grayscale(1) contrast(1.35) brightness(.85)}
+.dl-hero .tint{position:absolute;inset:0;background:linear-gradient(160deg,#2346ff,#0b1670 70%);mix-blend-mode:multiply}
+.dl-hero .dots{position:absolute;inset:0;background:radial-gradient(rgba(0,0,0,.55) 30%,transparent 34%) 0 0/6px 6px}
+.dl-hero .fade{position:absolute;inset:0;background:linear-gradient(transparent 35%,#050507)}
+.dl-hero-in{position:relative;z-index:1;height:100%;max-width:1300px;margin:0 auto;padding:0 44px 26px;display:flex;align-items:flex-end;gap:30px}
 .dl-name{flex:1;min-width:0}
-.dl-kicker{letter-spacing:.35em;font-size:11px;text-transform:uppercase;color:var(--dla);font-weight:700}
-.dl-title{font-size:clamp(30px,4.5vw,58px);font-weight:900;letter-spacing:-.03em;line-height:1;margin:6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dl-artist{font-size:18px;opacity:.75}
-.dl-tags{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
-.dl-tag{padding:5px 12px;border-radius:999px;font-size:12px;background:rgba(255,255,255,.1);backdrop-filter:blur(10px)}
-.dl-bpm{text-align:center;min-width:170px}
-.dl-bpm b{display:block;font-size:84px;font-weight:900;line-height:.9;font-variant-numeric:tabular-nums;transition:transform .08s,text-shadow .08s}
-.dl-bpm b.pulse{transform:scale(1.08);text-shadow:0 0 40px var(--dla)}
-.dl-bpm span{font-size:12px;letter-spacing:.3em;opacity:.6}
-.dl-beats{display:flex;gap:10px;justify-content:center;margin-top:14px}
-.dl-beats i{width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.12);transition:all .08s}
-.dl-beats i.on{background:var(--dla);box-shadow:0 0 18px var(--dla);transform:scale(1.25)}
-.dl-beats i.on.one{background:#fff;box-shadow:0 0 22px #fff}
-.dl-panel{margin-top:30px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:24px;backdrop-filter:blur(24px)}
-.dl-tl{position:relative;display:flex;height:46px;border-radius:12px;overflow:hidden;cursor:pointer}
-.dl-tl div{height:100%;border-right:2px solid #050507;display:flex;align-items:center;padding-left:8px;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;transition:filter .2s}
-.dl-tl div:hover{filter:brightness(1.3)}
-.dl-tl .ph{position:absolute;top:0;bottom:0;width:3px;background:#fff;box-shadow:0 0 12px #fff;padding:0;border:0;pointer-events:none}
-.dl-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:22px 0 14px}
-.dl-tab{border:0;border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:700;color:#fff;background:rgba(255,255,255,.08);transition:all .2s}
-.dl-tab.on{color:#000;background:var(--dla);box-shadow:0 0 24px var(--dla)}
+.dl-how{display:inline-block;background:var(--dla);color:#000;font-weight:900;font-size:13px;letter-spacing:.3em;padding:5px 12px;border-radius:4px}
+.dl-title{font-size:clamp(34px,5vw,68px);font-weight:900;letter-spacing:-.03em;line-height:1;margin:12px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+.dl-artist{font-size:19px;opacity:.85}
+.dl-tags{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.dl-tag{padding:4px 11px;border-radius:999px;font-size:12px;background:rgba(0,0,0,.45)}
+.dl-bpm{text-align:center;min-width:150px}
+.dl-bpm b{display:block;font-size:72px;font-weight:900;line-height:.9;font-variant-numeric:tabular-nums;transition:transform .08s,text-shadow .08s}
+.dl-bpm b.pulse{transform:scale(1.08);text-shadow:0 0 34px var(--dla)}
+.dl-bpm span{font-size:11px;letter-spacing:.3em;opacity:.7}
+.dl-beats{display:flex;gap:9px;justify-content:center;margin-top:12px}
+.dl-beats i{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.18);transition:all .08s}
+.dl-beats i.on{background:var(--dla);box-shadow:0 0 16px var(--dla);transform:scale(1.25)}
+.dl-beats i.on.one{background:#fff;box-shadow:0 0 20px #fff}
+.dl-in{position:relative;z-index:1;padding:8px 44px 80px;max-width:1300px;margin:0 auto}
+.dl-wave{position:relative;height:70px;margin-top:20px;cursor:pointer}
+.dl-wave svg{position:absolute;left:0;right:0;bottom:6px;width:100%;height:42px}
+.dl-box{position:absolute;bottom:0;height:54px;border:2px solid var(--dla);border-radius:6px;pointer-events:none;transition:left .4s,width .4s;box-shadow:0 0 18px rgba(255,210,31,.25)}
+.dl-box span{position:absolute;bottom:100%;left:-2px;background:var(--dla);color:#000;font-size:11px;font-weight:900;letter-spacing:.14em;padding:3px 9px;border-radius:4px 4px 0 0;white-space:nowrap}
+.dl-cap{display:flex;align-items:center;justify-content:center;gap:16px;min-height:96px;margin-top:18px;text-align:center;font-size:clamp(20px,2.3vw,30px);font-weight:600;line-height:1.3}
+.dl-badge{flex:none;width:50px;height:50px;border-radius:50%;background:#fff;color:#000;font-weight:900;font-size:26px;display:grid;place-items:center}
+.dl-steps{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.dl-step{border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.04);color:#fff;border-radius:999px;padding:7px 16px 7px 7px;cursor:pointer;font-weight:700;display:flex;align-items:center;gap:8px}
+.dl-step i{font-style:normal;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.14);display:grid;place-items:center;font-size:12px}
+.dl-step.full{padding-left:16px}
+.dl-step.on{background:var(--dla);color:#000;border-color:var(--dla)}
+.dl-step.on i{background:#000;color:var(--dla)}
+.dl-lane{position:relative;overflow:hidden;background:#0f1013;border:1px solid rgba(255,255,255,.07);border-radius:16px;margin-top:18px}
+.dl-strip{position:absolute;left:0;top:0;bottom:0;will-change:transform}
+.dl-ln{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.06)}
+.dl-ln.bar{background:rgba(255,255,255,.24)}
+.dl-nt{position:absolute;width:26px;height:26px;border-radius:4px;background:var(--dla);box-shadow:0 0 10px rgba(255,210,31,.35);transition:background .12s,box-shadow .12s}
+.dl-nt.X{width:30px;height:30px;margin:-2px}
+.dl-nt.o{width:14px;height:14px;margin:6px;opacity:.75}
+.dl-nt.on{background:var(--dlg);box-shadow:0 0 18px var(--dlg);animation:dlpop .25s}
+@keyframes dlpop{from{transform:scale(1.5)}to{transform:scale(1)}}
+.dl-rl{position:absolute;left:0;right:0;border-bottom:1px solid rgba(255,255,255,.05);pointer-events:none}
+.dl-rl span{display:flex;align-items:center;height:100%;width:120px;padding-left:18px;font-weight:800;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.6);background:linear-gradient(90deg,#0f1013 65%,transparent)}
+.dl-ph{position:absolute;top:0;bottom:0;left:38%;width:2px;background:var(--dla);box-shadow:0 0 12px var(--dla);z-index:3}
+.dl-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:22px 0 4px}
+.dl-tab{border:0;border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:700;color:#fff;background:rgba(255,255,255,.08)}
+.dl-tab.on{color:#000;background:var(--dla)}
 .dl-tab.live::after{content:" ●";color:#ff3355}
 .dl-sp{flex:1}
 .dl-btn{border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.05);color:#fff;border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:600;font-size:13px}
 .dl-btn.on{background:#fff;color:#000}
-.dl-btn.big{border:0;padding:12px 26px;font-size:15px;font-weight:800;color:#000;background:linear-gradient(90deg,#fff,var(--dla));box-shadow:0 0 30px var(--dla)}
-.dl-grid{display:grid;gap:5px;align-items:center}
-.dl-lab{font-size:12px;font-weight:700;opacity:.75;padding-right:10px;text-align:right;cursor:pointer}
-.dl-lab:hover{opacity:1;color:var(--dla)}
-.dl-cell{height:34px;border-radius:7px;background:rgba(255,255,255,.06);cursor:pointer;transition:background .15s,transform .1s;position:relative}
-.dl-cell.beat{background:rgba(255,255,255,.11)}
-.dl-cell:hover{background:rgba(255,255,255,.2)}
-.dl-cell.x{background:var(--dla);box-shadow:0 0 12px -2px var(--dla)}
-.dl-cell.X{background:#fff;box-shadow:0 0 16px var(--dla)}
-.dl-cell.o{background:transparent;border:2px solid var(--dla);opacity:.8}
-.dl-cell.cur{outline:2px solid #fff;outline-offset:1px}
-.dl-cell.cur.x,.dl-cell.cur.X{transform:scale(1.15)}
-.dl-num{font-size:10px;text-align:center;opacity:.45}
-.dl-cols{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:20px}
-.dl-card{background:rgba(0,0,0,.25);border-radius:16px;padding:16px 18px;font-size:14px;line-height:1.55}
+.dl-btn.big{border:0;padding:12px 26px;font-size:15px;font-weight:800;color:#000;background:var(--dla);box-shadow:0 0 30px rgba(255,210,31,.5)}
+.dl-cols{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:18px;margin-top:20px;align-items:start}
+.dl-card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:16px 18px;font-size:14px;line-height:1.55}
 .dl-card h4{margin:0 0 8px;font-size:12px;letter-spacing:.25em;text-transform:uppercase;color:var(--dla)}
 .dl-card ul{margin:0;padding-left:18px}
+.dl-kit{width:100%;display:block}
+.dl-kit text{fill:rgba(255,255,255,.65);font-size:11px;font-weight:800;text-anchor:middle;letter-spacing:.1em;pointer-events:none}
+.dk-d circle,.dk-d rect{fill:#1b1d23;stroke:#4d535e;stroke-width:3;transition:fill .35s,filter .35s}
+.dk-d .dk-head{fill:#2b2e36;stroke:none}
+.dk-c circle{fill:rgba(255,210,31,.14);stroke:rgba(255,210,31,.5);stroke-width:2;transition:fill .35s,filter .35s}
+.dk-c .dk-ring{fill:none;stroke:rgba(255,210,31,.25)}
+.dk-d.hit circle,.dk-d.hit rect{fill:var(--dlb);transition:none;filter:drop-shadow(0 0 14px var(--dlb))}
+.dk-c.hit circle{fill:var(--dla);transition:none;filter:drop-shadow(0 0 16px var(--dla))}
+.dk-c.hit text{fill:#000}
+.dl-grid{display:grid;gap:5px;align-items:center;margin-top:16px}
+.dl-lab{font-size:12px;font-weight:700;opacity:.75;padding-right:10px;text-align:right;cursor:pointer}
+.dl-lab:hover{opacity:1;color:var(--dla)}
+.dl-cell{height:30px;border-radius:6px;background:rgba(255,255,255,.06);cursor:pointer}
+.dl-cell.beat{background:rgba(255,255,255,.11)}
+.dl-cell:hover{background:rgba(255,255,255,.2)}
+.dl-cell.x{background:var(--dla)}
+.dl-cell.X{background:#fff;box-shadow:0 0 12px var(--dla)}
+.dl-cell.o{background:transparent;border:2px solid var(--dla);opacity:.8}
+.dl-cell.cur{outline:2px solid var(--dlg);outline-offset:1px}
+.dl-num{font-size:10px;text-align:center;opacity:.45}
 .dl-wait{display:flex;flex-direction:column;align-items:center;gap:18px;padding:60px 0;text-align:center}
 .dl-sticks{display:flex;gap:16px}
 .dl-sticks i{width:10px;height:70px;border-radius:5px;background:linear-gradient(#fff,var(--dla));transform-origin:bottom;animation:dlhit .5s ease-in-out infinite alternate}
@@ -183,9 +267,8 @@ const dlCss = `
 .dl-err{background:rgba(255,60,90,.15);border:1px solid rgba(255,60,90,.5);padding:14px 18px;border-radius:14px;margin-top:20px;line-height:1.5}
 .dl-err code{background:rgba(0,0,0,.4);padding:2px 6px;border-radius:4px}
 .dl-note{font-size:12px;opacity:.5;margin-top:16px}
+@media (prefers-reduced-motion:reduce){.dl-nt.on{animation:none}.dl-sticks i{animation:none}}
 `;
-
-const DL_PALETTE = ["#ff3d7f", "#7c5cff", "#00d4ff", "#36f1a5", "#ffb020", "#ff6b3d", "#c56bff", "#3dffcf"];
 
 function DrumLab() {
   const [track, setTrack] = DL.useState(null);
@@ -194,12 +277,14 @@ function DrumLab() {
   const [busy, setBusy] = DL.useState(false);
   const [err, setErr] = DL.useState("");
   const [sel, setSel] = DL.useState(null);      // manually picked part name; null = follow the song
-  const [pos, setPos] = DL.useState({ step: -1, beat: -1, sec: -1, t: 0 });
+  const [pos, setPos] = DL.useState({ i: 0, sub: 0, step: -1, beat: -1, sec: -1, t: 0, hits: [] });
   const [sound, setSound] = DL.useState(false);
   const [click, setClick] = DL.useState(false);
+  const [layer, setLayer] = DL.useState(3);
+  const [edit, setEdit] = DL.useState(false);
   const model = dlGet("localai:model", "qwen3:8b");
-  const last = DL.useRef({ step: -1, beat: -1 }), opts = DL.useRef({});
-  opts.current = { sound, click, groove, sel, an };
+  const last = DL.useRef({ key: null, i: -1 }), opts = DL.useRef({}), laneRef = DL.useRef(null);
+  opts.current = { sound, click, groove, sel, an, layer };
 
   const load = DL.useCallback(async (force = false) => {
     const item = Spicetify.Player.data?.item; if (!item?.uri) return;
@@ -219,34 +304,29 @@ function DrumLab() {
 
   DL.useEffect(() => { load(); const f = () => load(); Spicetify.Player.addEventListener("songchange", f); return () => Spicetify.Player.removeEventListener("songchange", f); }, [load]);
 
-  // Playhead loop: work out the current beat and 16th from Spotify's beat grid (or the BPM if there is no analysis).
+  // Every frame: slide the note lane under the playhead. Every new 16th: update state, light the kit, play sounds.
   DL.useEffect(() => {
     let raf;
     const loop = () => {
       raf = requestAnimationFrame(loop);
-      const { groove: g, an: a, sound: s, click: c, sel: sl } = opts.current;
+      const { groove: g, an: a, sound: s, click: c, sel: sl, layer: ly } = opts.current;
       const t = Spicetify.Player.getProgress() / 1000, playing = Spicetify.Player.isPlaying();
-      const beatsPerBar = g?.beats || a?.track?.time_signature || 4;
-      let beatInBar, frac;
-      if (a?.beats?.length) {
-        const i = dlIdx(a.beats, t); if (i < 0) return;
-        const b = a.beats[i]; frac = Math.min(0.999, (t - b.start) / b.duration);
-        const bar = a.bars[dlIdx(a.bars, t)]; const first = bar ? dlIdx(a.beats, bar.start + 0.02) : 0;
-        beatInBar = Math.max(0, i - first) % beatsPerBar;
-      } else {
-        const bpm = g?.bpm || 120, bp = t * bpm / 60; beatInBar = Math.floor(bp) % beatsPerBar; frac = bp % 1;
-      }
-      const step = beatInBar * 4 + Math.floor(frac * 4), sec = a?.sections ? dlIdx(a.sections, t) : -1;
-      if (step === last.current.step) return;
-      const newBeat = beatInBar !== last.current.beat;
-      last.current = { step, beat: beatInBar };
-      setPos({ step, beat: beatInBar, sec, t });
+      const bpb = g?.beats || a?.track?.time_signature || 4, bpm = a?.track?.tempo || g?.bpm || 120;
+      let i, frac;
+      if (a?.beats?.length) { i = dlIdx(a.beats, t); if (i < 0) { i = 0; frac = 0; } else frac = Math.min(0.999, (t - a.beats[i].start) / a.beats[i].duration); }
+      else { const bp = t * bpm / 60; i = Math.floor(bp); frac = bp % 1; }
+      const lane = laneRef.current;
+      if (lane && lane.dataset.o) lane.style.transform = `translateX(${lane.parentNode.clientWidth * 0.38 - (i + frac - Number(lane.dataset.o)) * DL_PX}px)`;
+      const sub = Math.floor(frac * 4), key = i * 4 + sub;
+      if (key === last.current.key) return;
+      const info = dlBeat(a, bpb, i) || { inBar: 0, sec: -1 }, newBeat = i !== last.current.i;
+      last.current = { key, i };
+      const part = g ? dlPart(g, sl, info.sec) : null, step = info.inBar * 4 + sub, rows = DL_LAYERS[ly].rows;
+      const hits = part && playing ? DL_ROWS.map(([k]) => k).filter((k) => (!rows || rows.includes(k)) && /[xXo]/.test(part.pattern[k]?.[step] || "-")) : [];
+      setPos({ i, sub, step, beat: info.inBar, sec: info.sec, t, hits });
       if (!playing) return;
-      if (c && newBeat) dlHit(beatInBar === 0 ? "clickhi" : "click");
-      if (s && g) {
-        const part = dlPart(g, sl, sec);
-        for (const [k] of DL_ROWS) { const ch = part?.pattern[k][step]; if (ch && ch !== "-") dlHit(k, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75); }
-      }
+      if (c && newBeat) dlHit(info.inBar === 0 ? "clickhi" : "click");
+      if (s) for (const k of hits) { const ch = part.pattern[k][step]; dlHit(k, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75); }
     };
     loop();
     return () => cancelAnimationFrame(raf);
@@ -254,8 +334,6 @@ function DrumLab() {
 
   const part = groove ? dlPart(groove, sel, pos.sec) : null;
   const livePart = groove ? dlPart(groove, null, pos.sec) : null;
-  const colorOf = (name) => DL_PALETTE[Math.max(0, groove?.parts.findIndex((p) => p.name === name)) % DL_PALETTE.length];
-  const accent = part ? colorOf(part.name) : "#ff3d7f";
   const toggle = (row, i) => {
     const cycle = { "-": "x", x: "X", X: "o", o: "-" }, p = part.pattern[row];
     const np = p.slice(0, i) + cycle[p[i]] + p.slice(i + 1);
@@ -271,17 +349,41 @@ function DrumLab() {
   };
   const bpm = an?.track?.tempo ? Math.round(an.track.tempo) : groove?.bpm ? Math.round(groove.bpm) : "--";
   const steps = groove?.steps || 16, beats = groove?.beats || an?.track?.time_signature || 4;
+  const img = track?.img?.replace("spotify:image:", "https://i.scdn.co/image/");
+  const secName = (i) => groove?.map?.[i] || `Section ${i + 1}`;
 
-  return dh("div", { className: "dl", style: { "--dla": accent } },
+  // Loudness waveform from Spotify's segments, one bar per bin.
+  const wave = DL.useMemo(() => {
+    if (!an?.segments?.length || !track?.dur) return null;
+    const N = 160, out = new Array(N).fill(-60);
+    for (const s of an.segments) { const b = Math.min(N - 1, Math.floor((s.start / track.dur) * N)); out[b] = Math.max(out[b], s.loudness_max); }
+    return out.map((l) => Math.max(0.08, Math.min(1, (l + 35) / 35)));
+  }, [an, track]);
+
+  // Notes in view: 5 beats behind the playhead, 9 ahead. Each beat uses the part of the section it falls in.
+  const origin = pos.i - 5, notes = [], lines = [], used = new Set(), rowsOn = DL_LAYERS[layer].rows;
+  if (groove) for (let k = origin; k <= pos.i + 9; k++) {
+    const b = dlBeat(an, beats, k); if (!b) continue;
+    lines.push({ k, x: k - origin, bar: b.inBar === 0 });
+    const p = dlPart(groove, sel, b.sec);
+    for (let s = 0; s < 4; s++) for (const [r] of DL_ROWS) {
+      if (rowsOn && !rowsOn.includes(r)) continue;
+      const c = p.pattern[r]?.[b.inBar * 4 + s];
+      if (c && c !== "-") { used.add(r); notes.push({ r, k, s, c, x: k - origin + s / 4, played: k * 4 + s <= pos.i * 4 + pos.sub }); }
+    }
+  }
+  const rows = DL_ROWS.map(([k]) => k).filter((k) => used.has(k));
+  if (!rows.length) rows.push("snare", "kick");
+  const secIdx = pos.sec >= 0 ? pos.sec : -1, sec = an?.sections?.[secIdx];
+
+  return dh("div", { className: "dl" },
     dh("style", null, dlCss),
-    dh("div", { className: "dl-bgart", style: { backgroundImage: track?.img ? `url(${track.img.replace("spotify:image:", "https://i.scdn.co/image/")})` : "none" } }),
-    dh("div", { className: "dl-vig" }),
-    dh("div", { className: "dl-in" },
-      !track ? dh("div", { className: "dl-wait" }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), "Play a song to start drumming.") : [
-      dh("div", { className: "dl-top", key: "top" },
-        track.img && dh("img", { className: "dl-cover", src: track.img.replace("spotify:image:", "https://i.scdn.co/image/") }),
+    !track ? dh("div", { className: "dl-wait", style: { paddingTop: 160 } }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), "Play a song to start drumming.") : [
+    dh("div", { className: "dl-hero", key: "hero" },
+      dh("div", { className: "art", style: { backgroundImage: img ? `url(${img})` : "none" } }), dh("div", { className: "tint" }), dh("div", { className: "dots" }), dh("div", { className: "fade" }),
+      dh("div", { className: "dl-hero-in" },
         dh("div", { className: "dl-name" },
-          dh("div", { className: "dl-kicker" }, "Drum Lab", part ? ` / ${part.name}` : ""),
+          dh("span", { className: "dl-how" }, "HOW TO PLAY"),
           dh("div", { className: "dl-title" }, track.title),
           dh("div", { className: "dl-artist" }, track.artist),
           dh("div", { className: "dl-tags" },
@@ -291,41 +393,52 @@ function DrumLab() {
             an?.track && dh("span", { className: "dl-tag" }, `Key ${DL_KEYS[an.track.key] ?? "?"}${an.track.mode ? "" : "m"}`),
             groove?.difficulty && dh("span", { className: "dl-tag" }, "Difficulty " + "●".repeat(Math.min(5, groove.difficulty)) + "○".repeat(Math.max(0, 5 - groove.difficulty))))),
         dh("div", { className: "dl-bpm" },
-          dh("b", { className: pos.step % 4 === 0 ? "pulse" : "" }, bpm), dh("span", null, an ? "BPM" : "BPM (AI guess)"),
-          dh("div", { className: "dl-beats" }, Array.from({ length: beats }, (_, i) => dh("i", { key: i, className: (i === pos.beat ? "on" : "") + (i === 0 ? " one" : "") }))))),
-      dh("div", { className: "dl-panel", key: "panel" },
-        an?.sections?.length > 0 && dh("div", { className: "dl-tl", onClick: (e) => { const r = e.currentTarget.getBoundingClientRect(); Spicetify.Player.seek(((e.clientX - r.left) / r.width) * track.dur * 1000); } },
-          an.sections.map((s, i) => { const name = groove?.map?.[i] || `Section ${i + 1}`;
-            return dh("div", { key: i, title: `${name} ${dlFmt(s.start)}`, style: { width: `${(s.duration / track.dur) * 100}%`, background: groove ? colorOf(name) + "cc" : "rgba(255,255,255,.1)", color: "#000" } }, name); }),
-          dh("div", { className: "ph", style: { left: `${(pos.t / track.dur) * 100}%` } })),
-        busy ? dh("div", { className: "dl-wait" }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), `${model} is working out the drum parts...`)
-        : !groove ? dh("div", { className: "dl-wait" },
-            dh("button", { className: "dl-btn big", onClick: () => load(true) }, "Write the drum parts with AI"),
-            err === "OLLAMA_DOWN" ? dh("div", { className: "dl-err" }, "Can't reach Ollama on ", dh("code", null, "localhost:11434"), ". Start Ollama from the Start menu, then make sure the model is there: ", dh("code", null, `ollama pull ${model}`))
-              : err && dh("div", { className: "dl-err" }, err))
-        : [
-          dh("div", { className: "dl-row", key: "tabs" },
-            groove.parts.map((p) => dh("button", { key: p.name, className: "dl-tab" + (p === part ? " on" : "") + (p === livePart && an?.sections ? " live" : ""), style: { "--dla": colorOf(p.name) },
-              onClick: () => setSel(sel === p.name ? null : p.name) }, p.name)),
-            dh("span", { className: "dl-sp" }),
-            dh("button", { className: "dl-btn" + (sel ? "" : " on"), onClick: () => setSel(null), title: "Follow the song's sections" }, "Follow"),
-            dh("button", { className: "dl-btn" + (sound ? " on" : ""), onClick: () => { dlAudio(); setSound(!sound); } }, "Groove sound"),
-            dh("button", { className: "dl-btn" + (click ? " on" : ""), onClick: () => { dlAudio(); setClick(!click); } }, "Metronome"),
-            dh("button", { className: "dl-btn", onClick: copyTab }, "Copy tab"),
-            dh("button", { className: "dl-btn", onClick: () => load(true) }, "Regenerate")),
-          dh("div", { className: "dl-grid", key: "grid", style: { gridTemplateColumns: `90px repeat(${steps}, 1fr)` } },
-            dh("span"), Array.from({ length: steps }, (_, i) => dh("span", { key: "n" + i, className: "dl-num" }, i % 4 === 0 ? i / 4 + 1 : i % 4 === 2 ? "&" : "")),
-            DL_ROWS.flatMap(([k, label]) => [
-              dh("span", { key: k, className: "dl-lab", onClick: () => dlHit(k) }, label),
-              ...Array.from({ length: steps }, (_, i) => { const v = part.pattern[k][i];
-                return dh("div", { key: k + i, onClick: () => toggle(k, i), className: `dl-cell${i % 4 === 0 ? " beat" : ""}${v !== "-" ? " " + v : ""}${i === pos.step ? " cur" : ""}` }); })])),
-          dh("div", { className: "dl-cols", key: "cols" },
-            dh("div", { className: "dl-card" }, dh("h4", null, part.name), part.notes, groove.fills && [dh("h4", { key: "f", style: { marginTop: 14 } }, "Fills"), groove.fills]),
-            dh("div", { className: "dl-card" }, dh("h4", null, "Practice tips"), dh("ul", null, (groove.tips || []).map((t, i) => dh("li", { key: i }, t))))),
-          dh("div", { className: "dl-note", key: "note" },
-            `Grooves written by ${model} from the song name, tempo and sections. They are a best guess, not transcribed from the audio. Click cells to fix them (saved per song). `,
-            an ? "Timing follows Spotify's beat grid." : "Spotify's beat data wasn't available, so the playhead uses the BPM and may drift.")]),
-      ]));
+          dh("b", { className: pos.sub === 0 ? "pulse" : "" }, bpm), dh("span", null, an ? "BPM" : "BPM (AI GUESS)"),
+          dh("div", { className: "dl-beats" }, Array.from({ length: beats }, (_, i) => dh("i", { key: i, className: (i === pos.beat ? "on" : "") + (i === 0 ? " one" : "") }))))) ),
+    dh("div", { className: "dl-in", key: "in" },
+      wave && dh("div", { className: "dl-wave", onClick: (e) => { const r = e.currentTarget.getBoundingClientRect(); Spicetify.Player.seek(((e.clientX - r.left) / r.width) * track.dur * 1000); } },
+        dh("svg", { viewBox: `0 0 ${wave.length} 42`, preserveAspectRatio: "none" },
+          wave.map((h, i) => dh("rect", { key: i, x: i + 0.18, width: 0.64, y: 21 - h * 20, height: h * 40, rx: 0.3, fill: i / wave.length <= pos.t / track.dur ? "#fff" : "rgba(255,255,255,.28)" }))),
+        sec && dh("div", { className: "dl-box", style: { left: `${(sec.start / track.dur) * 100}%`, width: `${(sec.duration / track.dur) * 100}%` } },
+          dh("span", null, `${secName(secIdx)} groove`.toUpperCase()))),
+      busy ? dh("div", { className: "dl-wait" }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), `${model} is working out the drum parts...`)
+      : !groove ? dh("div", { className: "dl-wait" },
+          dh("button", { className: "dl-btn big", onClick: () => load(true) }, "Write the drum parts with AI"),
+          err === "OLLAMA_DOWN" ? dh("div", { className: "dl-err" }, "Can't reach Ollama on ", dh("code", null, "localhost:11434"), ". Start Ollama from the Start menu, then make sure the model is there: ", dh("code", null, `ollama pull ${model}`))
+            : err && dh("div", { className: "dl-err" }, err))
+      : [
+        dh("div", { className: "dl-cap", key: "cap" }, layer < 3 && dh("span", { className: "dl-badge" }, layer + 1), dh("span", null, dlCaption(part, layer))),
+        dh("div", { className: "dl-steps", key: "steps" },
+          DL_LAYERS.map((l, i) => dh("button", { key: i, className: "dl-step" + (i === 3 ? " full" : "") + (i === layer ? " on" : ""), onClick: () => setLayer(i) }, i < 3 && dh("i", null, i + 1), i === 0 || i === 3 ? l.name : "+ " + l.name))),
+        dh("div", { className: "dl-lane", key: "lane", style: { height: rows.length * DL_RH } },
+          dh("div", { className: "dl-strip", ref: laneRef, "data-o": origin },
+            lines.map((l) => dh("i", { key: "l" + l.k, className: "dl-ln" + (l.bar ? " bar" : ""), style: { left: l.x * DL_PX } })),
+            notes.map((n) => dh("b", { key: `${n.r}${n.k}_${n.s}`, className: `dl-nt ${n.c}${n.played ? " on" : ""}`, style: { left: n.x * DL_PX - 13, top: rows.indexOf(n.r) * DL_RH + DL_RH / 2 - 13 } }))),
+          rows.map((r, j) => dh("div", { key: r, className: "dl-rl", style: { top: j * DL_RH, height: DL_RH } }, dh("span", null, DL_NAME[r]))),
+          dh("div", { className: "dl-ph" })),
+        dh("div", { className: "dl-row", key: "tabs" },
+          groove.parts.map((p) => dh("button", { key: p.name, className: "dl-tab" + (p === part ? " on" : "") + (p === livePart && an?.sections ? " live" : ""), onClick: () => setSel(sel === p.name ? null : p.name) }, p.name)),
+          dh("span", { className: "dl-sp" }),
+          dh("button", { className: "dl-btn" + (sel ? "" : " on"), onClick: () => setSel(null), title: "Follow the song's sections" }, "Follow"),
+          dh("button", { className: "dl-btn" + (sound ? " on" : ""), onClick: () => { dlAudio(); setSound(!sound); } }, "Groove sound"),
+          dh("button", { className: "dl-btn" + (click ? " on" : ""), onClick: () => { dlAudio(); setClick(!click); } }, "Metronome"),
+          dh("button", { className: "dl-btn" + (edit ? " on" : ""), onClick: () => setEdit(!edit) }, "Edit"),
+          dh("button", { className: "dl-btn", onClick: copyTab }, "Copy tab"),
+          dh("button", { className: "dl-btn", onClick: () => load(true) }, "Regenerate")),
+        edit && dh("div", { className: "dl-grid", key: "grid", style: { gridTemplateColumns: `90px repeat(${steps}, 1fr)` } },
+          dh("span"), Array.from({ length: steps }, (_, i) => dh("span", { key: "n" + i, className: "dl-num" }, i % 4 === 0 ? i / 4 + 1 : i % 4 === 2 ? "&" : "")),
+          DL_ROWS.flatMap(([k, label]) => [
+            dh("span", { key: k, className: "dl-lab", onClick: () => dlHit(k) }, label),
+            ...Array.from({ length: steps }, (_, i) => { const v = part.pattern[k][i];
+              return dh("div", { key: k + i, onClick: () => toggle(k, i), className: `dl-cell${i % 4 === 0 ? " beat" : ""}${v !== "-" ? " " + v : ""}${i === pos.step ? " cur" : ""}` }); })])),
+        dh("div", { className: "dl-cols", key: "cols" },
+          dh("div", { className: "dl-card" }, dh(DlKit, { hits: pos.hits })),
+          dh("div", { className: "dl-card" }, dh("h4", null, part.name), part.notes, groove.fills && [dh("h4", { key: "f", style: { marginTop: 14 } }, "Fills"), groove.fills]),
+          dh("div", { className: "dl-card" }, dh("h4", null, "Practice tips"), dh("ul", null, (groove.tips || []).map((t, i) => dh("li", { key: i }, t))))),
+        dh("div", { className: "dl-note", key: "note" },
+          `Grooves written by ${model} from the song name, tempo and sections. They are a best guess, not transcribed from the audio. Use Edit to fix them (saved per song). `,
+          an ? "Timing follows Spotify's beat grid." : "Spotify's beat data wasn't available, so the playhead uses the BPM and may drift.")]),
+    ]);
 }
 function dlPart(g, sel, sec) {
   return (sel && g.parts.find((p) => p.name === sel)) || (sec >= 0 && g.map?.[sec] && g.parts.find((p) => p.name === g.map[sec])) || g.parts[0];

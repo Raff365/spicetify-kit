@@ -13,7 +13,6 @@
   const activeScheme = (key) => { try { return JSON.parse(localStorage.getItem(key) || "{}").activeScheme; } catch { return null; } };
 
   async function apply(m, scheme) {
-    if (Spicetify.Config?.current_theme?.toLowerCase() !== "marketplace") throw new Error('Spicetify must use the Marketplace theme. Run: spicetify config current_theme marketplace; spicetify apply');
     const schemes = parseIni(await (await fetch(RAW + m.schemes + "?t=" + Date.now())).text());
     const key = keyOf(m), rec = JSON.stringify({ manifest: m, type: "theme", title: m.name, subtitle: m.description, authors: m.authors, user: U, repo: R, branch: B,
       imageURL: RAW + m.preview, readmeURL: RAW + m.readme, stars: 0, tags: m.tags, cssURL: RAW + m.usercss, schemesURL: RAW + m.schemes,
