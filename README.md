@@ -18,3 +18,9 @@ Install from the Marketplace Themes tab, or copy `themes/<Name>` into your Spice
 Copy the folder into your Spicetify `CustomApps` folder, then `spicetify config custom_apps <folder> && spicetify apply`.
 - **Listen Log** (`apps/listen-log`): local listening history and stats. Data stays on your computer.
 - **Focus** (`apps/focus`): pomodoro timer that plays music during focus and pauses on breaks.
+- **Crate Digger** (`apps/crate-digger`): a local AI (Ollama) suggests Deep Cuts, Crazy Hits, Wildcards or Time Machine gems from what you play. Every pick is checked against Spotify search, so songs the model made up are dropped. Play, queue, like, or save them all to a playlist.
+- **Drum Lab** (`apps/drum-lab`): drum along to whatever is playing. Shows BPM, a beat light, the song's sections and a 16-step groove grid with a playhead synced to Spotify's beat data. The local AI writes a groove for each section (intro, verse, chorus...), and you can hear it with built-in synth drums, add a metronome, edit cells, and copy a drum tab. The grooves are the model's best guess, not transcribed from the audio.
+
+### Local AI setup (Crate Digger, Drum Lab)
+1. Install [Ollama](https://ollama.com) and run `ollama pull qwen3:8b`.
+2. Let Spotify call it: set the user environment variable `OLLAMA_ORIGINS=*`, then restart Ollama.

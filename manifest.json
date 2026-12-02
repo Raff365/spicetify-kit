@@ -1,9 +1,151 @@
 [
-  { "name": "Terminal", "description": "Monospace phosphor CRT theme with scanlines. Green (Base) and Amber schemes.", "preview": "previews/terminal.svg", "readme": "README.md", "usercss": "themes/Terminal/user.css", "schemes": "themes/Terminal/color.ini", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["dark", "retro"] },
-  { "name": "Midnight Neon", "description": "Dark violet base with a neon glow and rounded cards. Pink (Base) and Cyan schemes.", "preview": "previews/midnight-neon.svg", "readme": "README.md", "usercss": "themes/MidnightNeon/user.css", "schemes": "themes/MidnightNeon/color.ini", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["dark", "neon"] },
-  { "name": "Paper", "description": "Warm light theme with serif headings and flat cards. Paper (Base) and Sage schemes.", "preview": "previews/paper.svg", "readme": "README.md", "usercss": "themes/Paper/user.css", "schemes": "themes/Paper/color.ini", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["light"] },
-  { "name": "Hotkeys", "description": "Alt+L like, Alt+C copy Artist - Title, Alt+S shuffle, Alt+R repeat, Alt+M mute, Alt+Left/Right seek 10s.", "preview": "previews/hotkeys.svg", "readme": "README.md", "main": "extensions/hotkeys.js", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["keyboard"] },
-  { "name": "Sleep Timer", "description": "Top-bar moon button: pause after 5-90 minutes or at the end of the track, with a volume fade.", "preview": "previews/sleep-timer.svg", "readme": "README.md", "main": "extensions/sleep-timer.js", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["timer"] },
-  { "name": "Listen Log", "description": "Custom app: local listening history with plays, minutes, top tracks and artists.", "preview": "previews/listen-log.svg", "readme": "README.md", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["stats"] },
-  { "name": "Focus", "description": "Custom app: pomodoro timer that plays music during focus and pauses on breaks.", "preview": "previews/focus.svg", "readme": "README.md", "authors": [{ "name": "Raff365", "url": "https://github.com/Raff365" }], "tags": ["productivity"] }
+  {
+    "name": "Terminal",
+    "description": "Monospace phosphor CRT theme with scanlines. Green (Base) and Amber schemes.",
+    "preview": "previews/terminal.svg",
+    "readme": "README.md",
+    "usercss": "themes/Terminal/user.css",
+    "schemes": "themes/Terminal/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "dark",
+      "retro"
+    ]
+  },
+  {
+    "name": "Midnight Neon",
+    "description": "Dark violet base with a neon glow and rounded cards. Pink (Base) and Cyan schemes.",
+    "preview": "previews/midnight-neon.svg",
+    "readme": "README.md",
+    "usercss": "themes/MidnightNeon/user.css",
+    "schemes": "themes/MidnightNeon/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "dark",
+      "neon"
+    ]
+  },
+  {
+    "name": "Paper",
+    "description": "Warm light theme with serif headings and flat cards. Paper (Base) and Sage schemes.",
+    "preview": "previews/paper.svg",
+    "readme": "README.md",
+    "usercss": "themes/Paper/user.css",
+    "schemes": "themes/Paper/color.ini",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "light"
+    ]
+  },
+  {
+    "name": "Hotkeys",
+    "description": "Alt+L like, Alt+C copy Artist - Title, Alt+S shuffle, Alt+R repeat, Alt+M mute, Alt+Left/Right seek 10s.",
+    "preview": "previews/hotkeys.svg",
+    "readme": "README.md",
+    "main": "extensions/hotkeys.js",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "keyboard"
+    ]
+  },
+  {
+    "name": "Sleep Timer",
+    "description": "Top-bar moon button: pause after 5-90 minutes or at the end of the track, with a volume fade.",
+    "preview": "previews/sleep-timer.svg",
+    "readme": "README.md",
+    "main": "extensions/sleep-timer.js",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "timer"
+    ]
+  },
+  {
+    "name": "Listen Log",
+    "description": "Custom app: local listening history with plays, minutes, top tracks and artists.",
+    "preview": "previews/listen-log.svg",
+    "readme": "README.md",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "stats"
+    ]
+  },
+  {
+    "name": "Focus",
+    "description": "Custom app: pomodoro timer that plays music during focus and pauses on breaks.",
+    "preview": "previews/focus.svg",
+    "readme": "README.md",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "productivity"
+    ]
+  },
+  {
+    "name": "Crate Digger",
+    "description": "Custom app: a local Ollama model digs up deep cuts, crazy hits, wildcards and old gems, checked against Spotify search.",
+    "preview": "previews/crate-digger.svg",
+    "tags": [
+      "ai",
+      "discovery",
+      "ollama"
+    ],
+    "readme": "README.md",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ]
+  },
+  {
+    "name": "Drum Lab",
+    "description": "Custom app: drum along to any song with a beat-synced groove grid, section map, synth drums and metronome. Grooves written by a local Ollama model.",
+    "preview": "previews/drum-lab.svg",
+    "tags": [
+      "ai",
+      "drums",
+      "ollama"
+    ],
+    "readme": "README.md",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ]
+  }
 ]
