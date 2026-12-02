@@ -219,7 +219,7 @@ const dlCss = `
 .dl-strip{position:absolute;left:0;top:0;bottom:0;will-change:transform}
 .dl-ln{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.06)}
 .dl-ln.bar{background:rgba(255,255,255,.24)}
-.dl-nt{position:absolute;width:26px;height:26px;border-radius:4px;background:var(--dla);box-shadow:0 0 10px rgba(255,210,31,.35);transition:background .12s,box-shadow .12s}
+.dl-nt{position:absolute;width:26px;height:26px;border-radius:4px;background:var(--dla);box-shadow:0 0 10px rgba(255,210,31,.35)}
 .dl-nt.X{width:30px;height:30px;margin:-2px}
 .dl-nt.o{width:14px;height:14px;margin:6px;opacity:.75}
 .dl-nt.on{background:var(--dlg);box-shadow:0 0 18px var(--dlg);animation:dlpop .25s}
