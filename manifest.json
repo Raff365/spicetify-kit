@@ -186,6 +186,23 @@
     ]
   },
   {
+    "name": "Theme Picker",
+    "description": "Top-bar palette button: browse every spicetify-kit theme with previews and color schemes, and switch with one click (Marketplace only keeps one installed theme).",
+    "preview": "previews/theme-picker.svg",
+    "readme": "README.md",
+    "main": "extensions/theme-picker.js",
+    "authors": [
+      {
+        "name": "Raff365",
+        "url": "https://github.com/Raff365"
+      }
+    ],
+    "tags": [
+      "themes",
+      "switcher"
+    ]
+  },
+  {
     "name": "Hotkeys",
     "description": "Alt+L like, Alt+C copy Artist - Title, Alt+S shuffle, Alt+R repeat, Alt+M mute, Alt+Left/Right seek 10s.",
     "preview": "previews/hotkeys.svg",

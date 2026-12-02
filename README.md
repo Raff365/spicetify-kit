@@ -21,6 +21,7 @@ Install from the Marketplace Themes tab, or copy `themes/<Name>` into your Spice
 
 ## Extensions
 - **Hotkeys** (`extensions/hotkeys.js`): Alt+L like, Alt+C copy "Artist - Title", Alt+S shuffle, Alt+R repeat, Alt+M mute, Alt+Left/Right seek 10s.
+- **Theme Picker** (`extensions/theme-picker.js`): palette button in the top bar that lists every kit theme with previews and color schemes and switches with one click. Needs `current_theme = marketplace`.
 - **Sleep Timer** (`extensions/sleep-timer.js`): moon button in the top bar; pause after 5-90 min or at end of track, with a 15s volume fade.
 
 ## Custom apps
