@@ -92,6 +92,19 @@ function dlSchema() {
     map: { type: "array", items: { type: "string" } }, fills: { type: "string" }, tips: { type: "array", items: { type: "string" } } } };
 }
 
+// The 8B model tends to say "no fills" everywhere and crash all the time. Real drummers almost always fill into the next
+// section and crash coming out of it, and keep quiet parts calmer, so fix those defaults.
+function dlTidy(p) {
+  const sparse = ["silent", "hatsonly", "kickpulse"].includes(p.groove), quiet = /intro|verse/i.test(p.name);
+  const q = { ...p };
+  if (!sparse && (!q.fills_at || q.fills_at === "none")) q.fills_at = "end_of_section";
+  if (!DL_FILLS[q.fill_style] || q.fill_style === "stop") q.fill_style = quiet ? "snare_toms" : "toms_down";
+  if (!sparse && (!q.crashes || q.crashes === "none") && !/intro/i.test(q.name)) q.crashes = "section_start";
+  if (quiet && /every/.test(q.crashes || "")) q.crashes = "section_start";
+  if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.crashes === "section_start") q.crashes = "every_4_bars";
+  return q;
+}
+
 async function dlAskGroove(model, meta, an) {
   const beats = an?.track?.time_signature || 4, steps = beats * 4;
   const secs = (an?.sections || []).map((s, i) => `${i + 1}. ${dlFmt(s.start)}-${dlFmt(s.start + s.duration)} loudness ${s.loudness.toFixed(1)} dB`).join("\n");
@@ -116,7 +129,7 @@ fills: one or two sentences on the song's typical fills. tips: 3 short practice 
     messages: [{ role: "system", content: "You are a session drummer who knows a huge range of recordings. Reply with JSON only." }, { role: "user", content: user }] }) });
   if (!r.ok) throw new Error(`Ollama ${r.status}: ${(await r.text()).slice(0, 120)}`);
   const g = JSON.parse((await r.json()).message.content);
-  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => { const pattern = dlBuild(p, beats); return { ...p, pattern, fillPat: p.groove === "silent" ? null : dlFill(pattern, p.fill_style) }; });
+  g.parts = (g.parts || []).filter((p) => p?.name).map(dlTidy).map((p) => { const pattern = dlBuild(p, beats); return { ...p, pattern, fillPat: p.groove === "silent" ? null : dlFill(pattern, p.fill_style) }; });
   if (!g.parts.length) throw new Error("The model returned no drum parts. Try again.");
   g.steps = steps; g.beats = beats; g.v = 2;
   return g;
