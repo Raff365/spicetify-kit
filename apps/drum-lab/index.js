@@ -51,20 +51,44 @@ function dlBuild(p, beats) {
   if (keeper && keeper !== "hihat" && /[xXo]/.test(pat.hihat) && !g.ride) {
     pat[keeper] = pat.hihat.replace(/X/g, "x"); pat.hihat = keeper === "ride" ? pat.hihat.replace(/[xX]/g, (c, i) => (i % 8 === 4 ? "x" : "-")) : blank;
   }
-  if (p.crash_on_one) pat.crash = set(pat.crash, 0, "X");
   if (p.open_hat_end) { pat.openhat = set(pat.openhat, steps - 2, "x"); pat.hihat = set(pat.hihat, steps - 2, "-"); }
   if (p.ghost_notes) for (let i = 1; i < steps; i += 4) if (pat.snare[i + 2] === "-" && pat.snare[i] === "-") pat.snare = set(pat.snare, i + 2, "o");
-  if (p.fill) { const f = steps - 4; for (const k of ["hihat", "openhat", "ride", "snare"]) for (let i = f; i < steps; i++) pat[k] = set(pat[k], i, "-");
-    pat.snare = set(pat.snare, f, "x"); pat.snare = set(pat.snare, f + 1, "x"); pat.tom = set(set(pat.tom, f + 2, "x"), f + 1, "-"); pat.floor = set(pat.floor, f + 3, "X"); }
   return pat;
+}
+
+// Fill bar: the groove with its last beat (or last two) replaced by a fill. Written as rows over the fill's 16ths.
+const DL_FILLS = {
+  snare16: { desc: "four 16ths on the snare", len: 4, snare: "xxxX" },
+  toms_down: { desc: "down the toms", len: 4, tom: "xx--", floor: "--xX" },
+  snare_toms: { desc: "snare, snare, tom, floor", len: 4, snare: "xx--", tom: "--x-", floor: "---X" },
+  around_kit: { desc: "two-beat roll around the kit", len: 8, snare: "xxxx----", tom: "----xx--", floor: "------xX" },
+  kick_snare: { desc: "kick and snare trading 16ths", len: 4, kick: "x-x-", snare: "-x-X" },
+  big_roll: { desc: "two-beat snare roll building up", len: 8, snare: "x-x-xxxX" },
+  stop: { desc: "everything stops for a beat", len: 4 },
+};
+function dlFill(base, style) {
+  const f = DL_FILLS[style] || DL_FILLS.snare_toms, n = base.kick.length, at = n - f.len, pat = {};
+  for (const k in base) pat[k] = base[k].slice(0, at) + (f[k] || "-".repeat(f.len));
+  return pat;
+}
+const DL_EVERY = { section_start: 0, every_bar: 1, every_2_bars: 2, every_4_bars: 4, every_8_bars: 8, end_of_section: 0 };
+// One hit on beat k, 16th s: the part's groove, a crash at section starts (and every N bars), a fill at section ends (and every N bars).
+function dlChar(part, b, st, row) {
+  const fe = DL_EVERY[part.fills_at], ce = DL_EVERY[part.crashes];
+  const fill = part.fillPat && part.fills_at !== "none" && (b.barInSec === b.barsInSec - 1 || (fe && (b.barInSec + 1) % fe === 0));
+  if (row === "crash" && st === 0 && part.crashes && part.crashes !== "none" && (b.barInSec === 0 || (ce && b.barInSec % ce === 0))) return "X";
+  return (fill ? part.fillPat : part.pattern)[row]?.[st];
 }
 
 function dlSchema() {
   return { type: "object", required: ["genre", "feel", "bpm", "difficulty", "parts", "map", "fills", "tips"], properties: {
     genre: { type: "string" }, feel: { type: "string" }, bpm: { type: "number" }, difficulty: { type: "integer" },
-    parts: { type: "array", items: { type: "object", required: ["name", "groove", "timekeeper", "crash_on_one", "open_hat_end", "ghost_notes", "fill", "notes"], properties: {
+    parts: { type: "array", items: { type: "object", required: ["name", "groove", "timekeeper", "crashes", "fills_at", "fill_style", "open_hat_end", "ghost_notes", "notes"], properties: {
       name: { type: "string" }, groove: { type: "string", enum: Object.keys(DL_GROOVES) }, timekeeper: { type: "string", enum: ["hihat", "openhat", "ride"] },
-      crash_on_one: { type: "boolean" }, open_hat_end: { type: "boolean" }, ghost_notes: { type: "boolean" }, fill: { type: "boolean" }, notes: { type: "string" } } } },
+      crashes: { type: "string", enum: ["none", "section_start", "every_8_bars", "every_4_bars", "every_2_bars", "every_bar"] },
+      fills_at: { type: "string", enum: ["none", "end_of_section", "every_8_bars", "every_4_bars", "every_2_bars"] },
+      fill_style: { type: "string", enum: Object.keys(DL_FILLS) },
+      open_hat_end: { type: "boolean" }, ghost_notes: { type: "boolean" }, notes: { type: "string" } } } },
     map: { type: "array", items: { type: "string" } }, fills: { type: "string" }, tips: { type: "array", items: { type: "string" } } } };
 }
 
@@ -79,7 +103,10 @@ Describe how the drummer plays this exact song, section by section. Use what you
 Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). For each part pick:
 - groove, one of: ${Object.entries(DL_GROOVES).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
 - timekeeper: hihat, openhat (washy/loud) or ride
-- crash_on_one: crash on beat 1 (usual for choruses), open_hat_end: open hat on the last "and", ghost_notes: quiet snare ghosts, fill: a fill at the end of the bar
+- crashes: when the crash hits beat 1. section_start = only the first bar of the section (most parts), every_4_bars or every_8_bars = at each phrase (big choruses), every_2_bars/every_bar = very loud parts, none = no crash (quiet intros, sparse verses)
+- fills_at: end_of_section = a fill in the last bar leading into the next section (most parts), every_4_bars/every_8_bars = also at the end of each phrase (busy drummers), none = no fills
+- fill_style, one of: ${Object.entries(DL_FILLS).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
+- open_hat_end: open hat on the last "and", ghost_notes: quiet snare ghosts
 - notes: one or two sentences, specific to this song, on what the drums do in that part.
 Parts should differ the way the real song does (verses usually lighter, choruses bigger).
 map: ${an?.sections?.length ? `exactly ${an.sections.length} entries, the part name for each detected section in order` : "the order the parts are played in"}.
@@ -89,9 +116,9 @@ fills: one or two sentences on the song's typical fills. tips: 3 short practice 
     messages: [{ role: "system", content: "You are a session drummer who knows a huge range of recordings. Reply with JSON only." }, { role: "user", content: user }] }) });
   if (!r.ok) throw new Error(`Ollama ${r.status}: ${(await r.text()).slice(0, 120)}`);
   const g = JSON.parse((await r.json()).message.content);
-  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => ({ ...p, pattern: dlBuild(p, beats) }));
+  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => { const pattern = dlBuild(p, beats); return { ...p, pattern, fillPat: p.groove === "silent" ? null : dlFill(pattern, p.fill_style) }; });
   if (!g.parts.length) throw new Error("The model returned no drum parts. Try again.");
-  g.steps = steps; g.beats = beats;
+  g.steps = steps; g.beats = beats; g.v = 2;
   return g;
 }
 
@@ -164,10 +191,14 @@ function dlCaption(part, layer) {
 function dlBeat(a, bpb, k) {
   if (a?.beats?.length) {
     const b = a.beats[k]; if (!b) return null;
-    const bar = a.bars?.[Math.max(0, dlIdx(a.bars, b.start + 0.02))], first = bar ? dlIdx(a.beats, bar.start + 0.02) : 0;
-    return { inBar: (((k - first) % bpb) + bpb) % bpb, sec: a.sections ? dlIdx(a.sections, b.start + 0.01) : -1 };
+    const bi = Math.max(0, dlIdx(a.bars, b.start + 0.02)), bar = a.bars?.[bi], first = bar ? dlIdx(a.beats, bar.start + 0.02) : 0;
+    const sec = a.sections ? dlIdx(a.sections, b.start + 0.01) : -1, S = a.sections?.[sec], N = a.sections?.[sec + 1];
+    // Bars of this section: from the first bar starting near its start to the bar before the next section.
+    const b0 = S && a.bars ? dlIdx(a.bars, S.start - 0.25) + 1 : 0, b1 = N && a.bars ? dlIdx(a.bars, N.start - 0.25) : (a.bars?.length || 1) - 1;
+    return { inBar: (((k - first) % bpb) + bpb) % bpb, sec, barInSec: Math.max(0, bi - b0), barsInSec: Math.max(1, b1 - b0 + 1) };
   }
-  return k < 0 ? null : { inBar: k % bpb, sec: -1 };
+  // No analysis: assume 8-bar sections.
+  return k < 0 ? null : { inBar: k % bpb, sec: -1, barInSec: Math.floor(k / bpb) % 8, barsInSec: 8 };
 }
 
 function DlKit({ hits }) {
@@ -292,7 +323,7 @@ function DrumLab() {
     const meta = { uri: item.uri, title: m.title, artist: m.artist_name, album: m.album_title, img: m.image_xlarge_url || m.image_large_url || m.image_url, dur: (Number(m.duration) || Spicetify.Player.getDuration()) / 1000 };
     setTrack(meta); setErr(""); setSel(null);
     const a = await dlAnalysis(item.uri); setAn(a);
-    const cached = dlGet("drumlab:" + item.uri, null);
+    const cached = dlGet("drumlab:" + item.uri, null)?.v === 2 ? dlGet("drumlab:" + item.uri, null) : null;
     if (cached && !force) { setGroove(cached); return; }
     setGroove(null);
     if (!force && !dlGet("drumlab:auto", true)) return;
@@ -319,14 +350,14 @@ function DrumLab() {
       if (lane && lane.dataset.o) lane.style.transform = `translateX(${lane.parentNode.clientWidth * 0.38 - (i + frac - Number(lane.dataset.o)) * DL_PX}px)`;
       const sub = Math.floor(frac * 4), key = i * 4 + sub;
       if (key === last.current.key) return;
-      const info = dlBeat(a, bpb, i) || { inBar: 0, sec: -1 }, newBeat = i !== last.current.i;
+      const info = dlBeat(a, bpb, i) || { inBar: 0, sec: -1, barInSec: 0, barsInSec: 8 }, newBeat = i !== last.current.i;
       last.current = { key, i };
       const part = g ? dlPart(g, sl, info.sec) : null, step = info.inBar * 4 + sub, rows = DL_LAYERS[ly].rows;
-      const hits = part && playing ? DL_ROWS.map(([k]) => k).filter((k) => (!rows || rows.includes(k)) && /[xXo]/.test(part.pattern[k]?.[step] || "-")) : [];
+      const hits = part && playing ? DL_ROWS.map(([k]) => k).filter((k) => (!rows || rows.includes(k)) && /[xXo]/.test(dlChar(part, info, step, k) || "-")) : [];
       setPos({ i, sub, step, beat: info.inBar, sec: info.sec, t, hits });
       if (!playing) return;
       if (c && newBeat) dlHit(info.inBar === 0 ? "clickhi" : "click");
-      if (s) for (const k of hits) { const ch = part.pattern[k][step]; dlHit(k, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75); }
+      if (s) for (const k of hits) { const ch = dlChar(part, info, step, k); dlHit(k, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75); }
     };
     loop();
     return () => cancelAnimationFrame(raf);
@@ -337,7 +368,7 @@ function DrumLab() {
   const toggle = (row, i) => {
     const cycle = { "-": "x", x: "X", X: "o", o: "-" }, p = part.pattern[row];
     const np = p.slice(0, i) + cycle[p[i]] + p.slice(i + 1);
-    const g = { ...groove, parts: groove.parts.map((q) => q === part ? { ...q, pattern: { ...q.pattern, [row]: np } } : q) };
+    const g = { ...groove, parts: groove.parts.map((q) => q === part ? { ...q, pattern: { ...q.pattern, [row]: np }, fillPat: q.fillPat && dlFill({ ...q.pattern, [row]: np }, q.fill_style) } : q) };
     setGroove(g); dlSet("drumlab:" + track.uri, g); dlHit(row);
   };
   const copyTab = () => {
@@ -361,18 +392,19 @@ function DrumLab() {
   }, [an, track]);
 
   // Notes in view: 5 beats behind the playhead, 9 ahead. Each beat uses the part of the section it falls in.
-  const origin = pos.i - 5, notes = [], lines = [], used = new Set(), rowsOn = DL_LAYERS[layer].rows;
+  const origin = pos.i - 5, notes = [], lines = [], rowsOn = DL_LAYERS[layer].rows;
   if (groove) for (let k = origin; k <= pos.i + 9; k++) {
     const b = dlBeat(an, beats, k); if (!b) continue;
     lines.push({ k, x: k - origin, bar: b.inBar === 0 });
     const p = dlPart(groove, sel, b.sec);
     for (let s = 0; s < 4; s++) for (const [r] of DL_ROWS) {
       if (rowsOn && !rowsOn.includes(r)) continue;
-      const c = p.pattern[r]?.[b.inBar * 4 + s];
-      if (c && c !== "-") { used.add(r); notes.push({ r, k, s, c, x: k - origin + s / 4, played: k * 4 + s <= pos.i * 4 + pos.sub }); }
+      const c = dlChar(p, b, b.inBar * 4 + s, r);
+      if (c && c !== "-") { notes.push({ r, k, s, c, x: k - origin + s / 4, played: k * 4 + s <= pos.i * 4 + pos.sub }); }
     }
   }
-  const rows = DL_ROWS.map(([k]) => k).filter((k) => used.has(k));
+  // Same rows for the whole song (any part, groove or fill), so rows don't jump as fills scroll by.
+  const rows = DL_ROWS.map(([k]) => k).filter((k) => (!rowsOn || rowsOn.includes(k)) && groove?.parts.some((p) => dlHas(p.pattern[k]) || dlHas(p.fillPat?.[k]) || (k === "crash" && p.crashes && p.crashes !== "none")));
   if (!rows.length) rows.push("snare", "kick");
   const secIdx = pos.sec >= 0 ? pos.sec : -1, sec = an?.sections?.[secIdx];
 
