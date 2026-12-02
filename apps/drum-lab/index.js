@@ -15,13 +15,56 @@ async function dlAnalysis(uri) {
   try { const a = await Spicetify.getAudioData(uri); return a?.track ? a : null; } catch { return null; }
 }
 
-function dlSchema(steps) {
-  const pat = { type: "string", description: `exactly ${steps} characters` };
+// Groove library (one bar of 16ths in 4/4). The model picks a groove + variations per section and the code builds the
+// exact pattern, because small local models are bad at writing step strings but good at choosing labels.
+const DL_GROOVES = {
+  rock8: { desc: "straight 8th rock", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X-----x-X-------" },
+  pop: { desc: "pop/rock with busier kick", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X------xX-x-----" },
+  sixteenths: { desc: "driving 16th hats", hihat: "xxxxxxxxxxxxxxxx", snare: "----X-------X---", kick: "X-----x-X-----x-" },
+  fouronfloor: { desc: "four on the floor dance/disco", hihat: "x---x---x---x---", openhat: "--x---x---x---x-", snare: "----X-------X---", kick: "X---X---X---X---" },
+  halftime: { desc: "half-time, snare on beat 3", hihat: "x-x-x-x-x-x-x-x-", snare: "--------X-------", kick: "X-------------x-" },
+  punk: { desc: "fast punk 2-step", hihat: "x-x-x-x-x-x-x-x-", snare: "--X---X---X---X-", kick: "X---X---X---X---" },
+  funk: { desc: "funk with ghost notes", hihat: "xxxxxxxxxxxxxxxx", snare: "-o--X--o-o--X--o", kick: "X-x----x--x-----" },
+  hiphop: { desc: "boom-bap hip-hop", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X------xX-x-----" },
+  trap: { desc: "trap: rolling hats, half-time snare", hihat: "xxxxxxxxx-x-xxxx", snare: "--------X-------", kick: "X------x--x-----" },
+  breakbeat: { desc: "breakbeat / drum and bass feel", hihat: "x-x-x-x-x-x-x-x-", snare: "----X--o-o--X---", kick: "X-X-------X-----" },
+  onedrop: { desc: "reggae one-drop", hihat: "x-x-x-x-x-x-x-x-", snare: "--------X-------", kick: "--------X-------" },
+  motorik: { desc: "motorik / krautrock pulse", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X-x-----X-x-----" },
+  jazz: { desc: "swing ride, feathered kick", ride: "x---x--xx---x--x", hihat: "----x-------x---", snare: "-------o------o-", kick: "o-------o-------" },
+  metal: { desc: "double-kick metal", ride: "x---x---x---x---", snare: "----X-------X---", kick: "xxxxxxxxxxxxxxxx" },
+  tomgroove: { desc: "tribal tom groove", tom: "----x-------x---", floor: "X--x--x-X--x--x-", kick: "X-------X-------" },
+  hatsonly: { desc: "sparse: hi-hat only", hihat: "x-x-x-x-x-x-x-x-" },
+  kickpulse: { desc: "sparse: kick pulse only", kick: "X---X---X---X---" },
+  silent: { desc: "drums out", },
+};
+function dlBuild(p, beats) {
+  const steps = beats * 4, blank = "-".repeat(steps), set = (s, i, c) => (i < 0 || i >= s.length ? s : s.slice(0, i) + c + s.slice(i + 1));
+  let pat = Object.fromEntries(DL_ROWS.map(([k]) => [k, blank]));
+  const g = DL_GROOVES[p.groove] || DL_GROOVES.rock8;
+  if (beats === 4) for (const [k] of DL_ROWS) pat[k] = g[k] || blank;
+  else if (p.groove !== "silent") { // other meters: 8th hats, kick on 1, snare on the middle/last beats
+    for (let i = 0; i < steps; i += 2) pat.hihat = set(pat.hihat, i, "x");
+    pat.kick = set(pat.kick, 0, "X"); if (beats >= 5) pat.kick = set(pat.kick, Math.floor(beats / 2) * 4 + 4, "x");
+    for (let b = 1; b < beats; b++) if (beats === 3 ? b > 0 : b % 2 === 1) pat.snare = set(pat.snare, b * 4, beats === 3 ? "x" : "X");
+  }
+  const keeper = p.timekeeper;
+  if (keeper && keeper !== "hihat" && /[xXo]/.test(pat.hihat) && !g.ride) {
+    pat[keeper] = pat.hihat.replace(/X/g, "x"); pat.hihat = keeper === "ride" ? pat.hihat.replace(/[xX]/g, (c, i) => (i % 8 === 4 ? "x" : "-")) : blank;
+  }
+  if (p.crash_on_one) pat.crash = set(pat.crash, 0, "X");
+  if (p.open_hat_end) { pat.openhat = set(pat.openhat, steps - 2, "x"); pat.hihat = set(pat.hihat, steps - 2, "-"); }
+  if (p.ghost_notes) for (let i = 1; i < steps; i += 4) if (pat.snare[i + 2] === "-" && pat.snare[i] === "-") pat.snare = set(pat.snare, i + 2, "o");
+  if (p.fill) { const f = steps - 4; for (const k of ["hihat", "openhat", "ride", "snare"]) for (let i = f; i < steps; i++) pat[k] = set(pat[k], i, "-");
+    pat.snare = set(pat.snare, f, "x"); pat.snare = set(pat.snare, f + 1, "x"); pat.tom = set(set(pat.tom, f + 2, "x"), f + 1, "-"); pat.floor = set(pat.floor, f + 3, "X"); }
+  return pat;
+}
+
+function dlSchema() {
   return { type: "object", required: ["genre", "feel", "bpm", "difficulty", "parts", "map", "fills", "tips"], properties: {
     genre: { type: "string" }, feel: { type: "string" }, bpm: { type: "number" }, difficulty: { type: "integer" },
-    parts: { type: "array", items: { type: "object", required: ["name", "pattern", "notes"], properties: {
-      name: { type: "string" }, notes: { type: "string" },
-      pattern: { type: "object", required: DL_ROWS.map((r) => r[0]), properties: Object.fromEntries(DL_ROWS.map((r) => [r[0], pat])) } } } },
+    parts: { type: "array", items: { type: "object", required: ["name", "groove", "timekeeper", "crash_on_one", "open_hat_end", "ghost_notes", "fill", "notes"], properties: {
+      name: { type: "string" }, groove: { type: "string", enum: Object.keys(DL_GROOVES) }, timekeeper: { type: "string", enum: ["hihat", "openhat", "ride"] },
+      crash_on_one: { type: "boolean" }, open_hat_end: { type: "boolean" }, ghost_notes: { type: "boolean" }, fill: { type: "boolean" }, notes: { type: "string" } } } },
     map: { type: "array", items: { type: "string" } }, fills: { type: "string" }, tips: { type: "array", items: { type: "string" } } } };
 }
 
@@ -32,18 +75,21 @@ async function dlAskGroove(model, meta, an) {
 ${an ? `Measured: ${an.track.tempo.toFixed(1)} BPM, ${beats} beats per bar, key ${DL_KEYS[an.track.key] ?? "?"} ${an.track.mode ? "major" : "minor"}.` : "Tempo unknown: estimate bpm."}
 ${secs ? `Sections Spotify detected (louder usually means chorus):\n${secs}` : "No section data."}
 
-Write the drum part a drummer should play for this exact song. Use what you know about the recording; if unsure, write the most likely groove for its style and tempo.
-Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). Each pattern is ONE bar of ${steps} sixteenth-note steps, one string per instrument, exactly ${steps} characters:
-"x" = hit, "X" = accented hit, "o" = ghost note, "-" = rest. Instruments with nothing to play are all "-".
+Describe how the drummer plays this exact song, section by section. Use what you know about the recording; if unsure, go by its style and tempo.
+Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). For each part pick:
+- groove, one of: ${Object.entries(DL_GROOVES).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
+- timekeeper: hihat, openhat (washy/loud) or ride
+- crash_on_one: crash on beat 1 (usual for choruses), open_hat_end: open hat on the last "and", ghost_notes: quiet snare ghosts, fill: a fill at the end of the bar
+- notes: one or two sentences, specific to this song, on what the drums do in that part.
+Parts should differ the way the real song does (verses usually lighter, choruses bigger).
 map: ${an?.sections?.length ? `exactly ${an.sections.length} entries, the part name for each detected section in order` : "the order the parts are played in"}.
-fills: one or two sentences on the typical fills. tips: 3 short practice tips. difficulty 1-5. feel: e.g. "straight 8ths rock", "half-time shuffle".`;
+fills: one or two sentences on the song's typical fills. tips: 3 short practice tips. difficulty 1-5. feel: e.g. "straight 8ths rock", "half-time shuffle".`;
   const r = await fetch(DL_OLLAMA + "/api/chat", { method: "POST", body: JSON.stringify({
-    model, stream: false, think: false, format: dlSchema(steps), options: { temperature: 0.4, num_ctx: 6144 },
-    messages: [{ role: "system", content: "You are a session drummer and drum transcriber. Reply with JSON only." }, { role: "user", content: user }] }) });
+    model, stream: false, think: false, format: dlSchema(), options: { temperature: 0.5, num_ctx: 6144 },
+    messages: [{ role: "system", content: "You are a session drummer who knows a huge range of recordings. Reply with JSON only." }, { role: "user", content: user }] }) });
   if (!r.ok) throw new Error(`Ollama ${r.status}: ${(await r.text()).slice(0, 120)}`);
   const g = JSON.parse((await r.json()).message.content);
-  const fix = (s) => (String(s || "").replace(/[^xXo-]/g, "-") + "-".repeat(steps)).slice(0, steps);
-  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => ({ ...p, pattern: Object.fromEntries(DL_ROWS.map(([k]) => [k, fix(p.pattern?.[k])])) }));
+  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => ({ ...p, pattern: dlBuild(p, beats) }));
   if (!g.parts.length) throw new Error("The model returned no drum parts. Try again.");
   g.steps = steps; g.beats = beats;
   return g;
