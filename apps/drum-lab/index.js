@@ -214,6 +214,20 @@ function dlBeat(a, bpb, k) {
   return k < 0 ? null : { inBar: k % bpb, sec: -1, barInSec: Math.floor(k / bpb) % 8, barsInSec: 8 };
 }
 
+// Every song with saved drum parts, newest first. Click one to play it.
+function DlSaved({ cur, onPick }) {
+  const songs = Object.keys(localStorage).filter((k) => k.startsWith("drumlab:spotify:"))
+    .map((k) => { const g = dlGet(k, null); return g?.v === 2 && { uri: k.slice(8), g }; }).filter(Boolean)
+    .sort((a, b) => (b.g.saved || 0) - (a.g.saved || 0));
+  if (!songs.length) return dh("div", { className: "dl-saved-empty" }, "No saved songs yet. Each song you open is saved here.");
+  return dh("div", { className: "dl-saved" },
+    dh("h4", null, `Saved songs (${songs.length})`),
+    dh("div", { className: "dl-saved-grid" }, songs.map(({ uri, g }) => dh("button", { key: uri, className: "dl-song" + (uri === cur ? " on" : ""), title: "Play",
+      onClick: () => { Spicetify.Player.playUri(uri); onPick?.(); } },
+      g.meta?.img ? dh("img", { src: g.meta.img.replace("spotify:image:", "https://i.scdn.co/image/") }) : dh("span", { className: "dl-song-ph" }),
+      dh("span", { className: "dl-song-t" }, dh("b", null, g.meta?.title || "Saved song"), dh("i", null, [g.meta?.artist, g.feel].filter(Boolean).join(" / ")))))));
+}
+
 function DlKit({ hits }) {
   const on = (k) => (hits.includes(k) || (k === "hihat" && hits.includes("openhat")) ? " hit" : "");
   const drum = (k, cx, cy, r, lab) => dh("g", { key: k, className: "dk-d" + on(k) }, dh("circle", { cx, cy, r }), dh("circle", { cx, cy, r: r * 0.78, className: "dk-head" }), dh("text", { x: cx, y: cy + 4 }, lab));
@@ -310,6 +324,17 @@ const dlCss = `
 @keyframes dlhit{from{transform:rotate(-25deg)}to{transform:rotate(15deg)}}
 .dl-err{background:rgba(255,60,90,.15);border:1px solid rgba(255,60,90,.5);padding:14px 18px;border-radius:14px;margin-top:20px;line-height:1.5}
 .dl-err code{background:rgba(0,0,0,.4);padding:2px 6px;border-radius:4px}
+.dl-saved{margin:24px 0 8px;text-align:left;width:100%;max-width:1212px}
+.dl-saved h4{margin:0 0 12px;font-size:12px;letter-spacing:.25em;text-transform:uppercase;color:var(--dla)}
+.dl-saved-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;max-height:340px;overflow:auto}
+.dl-song{display:flex;gap:12px;align-items:center;text-align:left;padding:8px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:#fff;cursor:pointer;min-width:0}
+.dl-song:hover{background:rgba(255,255,255,.1)}
+.dl-song.on{border-color:var(--dla)}
+.dl-song img,.dl-song-ph{width:48px;height:48px;border-radius:6px;object-fit:cover;flex:none;background:rgba(255,255,255,.1)}
+.dl-song-t{display:flex;flex-direction:column;min-width:0}
+.dl-song-t b,.dl-song-t i{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-song-t i{font-style:normal;font-size:12px;opacity:.6}
+.dl-saved-empty{opacity:.55;font-size:13px;margin-top:20px}
 .dl-note{font-size:12px;opacity:.5;margin-top:16px}
 @media (prefers-reduced-motion:reduce){.dl-nt.on{animation:none}.dl-sticks i{animation:none}}
 `;
@@ -326,6 +351,7 @@ function DrumLab() {
   const [click, setClick] = DL.useState(false);
   const [layer, setLayer] = DL.useState(3);
   const [edit, setEdit] = DL.useState(false);
+  const [list, setList] = DL.useState(false);
   const model = dlGet("localai:model", "qwen3:8b");
   const last = DL.useRef({ key: null, i: -1 }), opts = DL.useRef({}), laneRef = DL.useRef(null);
   opts.current = { sound, click, groove, sel, an, layer };
@@ -341,7 +367,7 @@ function DrumLab() {
     setGroove(null);
     if (!force && !dlGet("drumlab:auto", true)) return;
     setBusy(true);
-    try { const g = await dlAskGroove(model, meta, a); dlSet("drumlab:" + item.uri, g); if (Spicetify.Player.data?.item?.uri === item.uri) setGroove(g); }
+    try { const g = await dlAskGroove(model, meta, a); g.meta = { title: meta.title, artist: meta.artist, img: meta.img }; g.saved = Date.now(); dlSet("drumlab:" + item.uri, g); if (Spicetify.Player.data?.item?.uri === item.uri) setGroove(g); }
     catch (e) { setErr(String(e.message || e).includes("Failed to fetch") ? "OLLAMA_DOWN" : String(e.message || e)); }
     setBusy(false);
   }, [model]);
@@ -423,7 +449,7 @@ function DrumLab() {
 
   return dh("div", { className: "dl" },
     dh("style", null, dlCss),
-    !track ? dh("div", { className: "dl-wait", style: { paddingTop: 160 } }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), "Play a song to start drumming.") : [
+    !track ? dh("div", { className: "dl-wait", style: { paddingTop: 160 } }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), "Play a song to start drumming.", dh(DlSaved, { cur: null })) : [
     dh("div", { className: "dl-hero", key: "hero" },
       dh("div", { className: "art", style: { backgroundImage: img ? `url(${img})` : "none" } }), dh("div", { className: "tint" }), dh("div", { className: "dots" }), dh("div", { className: "fade" }),
       dh("div", { className: "dl-hero-in" },
@@ -441,6 +467,7 @@ function DrumLab() {
           dh("b", { className: pos.sub === 0 ? "pulse" : "" }, bpm), dh("span", null, an ? "BPM" : "BPM (AI GUESS)"),
           dh("div", { className: "dl-beats" }, Array.from({ length: beats }, (_, i) => dh("i", { key: i, className: (i === pos.beat ? "on" : "") + (i === 0 ? " one" : "") }))))) ),
     dh("div", { className: "dl-in", key: "in" },
+      list && dh(DlSaved, { cur: track.uri, onPick: () => setList(false) }),
       wave && dh("div", { className: "dl-wave", onClick: (e) => { const r = e.currentTarget.getBoundingClientRect(); Spicetify.Player.seek(((e.clientX - r.left) / r.width) * track.dur * 1000); } },
         dh("svg", { viewBox: `0 0 ${wave.length} 42`, preserveAspectRatio: "none" },
           wave.map((h, i) => dh("rect", { key: i, x: i + 0.18, width: 0.64, y: 21 - h * 20, height: h * 40, rx: 0.3, fill: i / wave.length <= pos.t / track.dur ? "#fff" : "rgba(255,255,255,.28)" }))),
@@ -449,6 +476,7 @@ function DrumLab() {
       busy ? dh("div", { className: "dl-wait" }, dh("div", { className: "dl-sticks" }, dh("i"), dh("i")), `${model} is working out the drum parts...`)
       : !groove ? dh("div", { className: "dl-wait" },
           dh("button", { className: "dl-btn big", onClick: () => load(true) }, "Write the drum parts with AI"),
+          dh("button", { className: "dl-btn" + (list ? " on" : ""), onClick: () => setList(!list) }, "Saved songs"),
           err === "OLLAMA_DOWN" ? dh("div", { className: "dl-err" }, "Can't reach Ollama on ", dh("code", null, "localhost:11434"), ". Start Ollama from the Start menu, then make sure the model is there: ", dh("code", null, `ollama pull ${model}`))
             : err && dh("div", { className: "dl-err" }, err))
       : [
@@ -469,7 +497,8 @@ function DrumLab() {
           dh("button", { className: "dl-btn" + (click ? " on" : ""), onClick: () => { dlAudio(); setClick(!click); } }, "Metronome"),
           dh("button", { className: "dl-btn" + (edit ? " on" : ""), onClick: () => setEdit(!edit) }, "Edit"),
           dh("button", { className: "dl-btn", onClick: copyTab }, "Copy tab"),
-          dh("button", { className: "dl-btn", onClick: () => load(true) }, "Regenerate")),
+          dh("button", { className: "dl-btn", onClick: () => load(true) }, "Regenerate"),
+          dh("button", { className: "dl-btn" + (list ? " on" : ""), onClick: () => { setList(!list); if (!list) document.querySelector(".dl")?.scrollIntoView(); } }, "Saved songs")),
         edit && dh("div", { className: "dl-grid", key: "grid", style: { gridTemplateColumns: `90px repeat(${steps}, 1fr)` } },
           dh("span"), Array.from({ length: steps }, (_, i) => dh("span", { key: "n" + i, className: "dl-num" }, i % 4 === 0 ? i / 4 + 1 : i % 4 === 2 ? "&" : "")),
           DL_ROWS.flatMap(([k, label]) => [
