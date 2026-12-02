@@ -1,0 +1,7 @@
+/* Paper: light, warm, serif headings, flat cards with a thin ink border. */
+.main-entityHeader-title h1, .main-type-alto, h1, h2 { font-family: Georgia, "Times New Roman", serif !important; letter-spacing: -.01em; }
+.main-card-card { background: var(--spice-card) !important; border: 1px solid var(--spice-misc); box-shadow: none !important; }
+.main-card-card:hover { border-color: var(--spice-text); }
+.main-image-image, .main-cardImage-image { filter: sepia(.12) contrast(1.02); }
+.Root__now-playing-bar { border-top: 1px solid var(--spice-misc); }
+.main-trackList-trackListRow:hover { background: var(--spice-tab-active) !important; }

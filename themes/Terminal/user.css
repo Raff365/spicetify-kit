@@ -1,0 +1,11 @@
+/* Terminal: monospace phosphor CRT. Square corners, glow, scanlines. */
+* { font-family: "Cascadia Mono", Consolas, "Courier New", monospace !important; border-radius: 0 !important; }
+.Root__main-view, .Root__nav-bar, .Root__now-playing-bar { border: 1px solid var(--spice-misc); }
+body { text-shadow: 0 0 4px rgba(var(--spice-rgb-text), .45); }
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+.main-image-image, .main-cardImage-image, .cover-art-image { filter: grayscale(1) contrast(1.2) brightness(.9); mix-blend-mode: screen; }
+.main-card-card { background: transparent !important; border: 1px solid var(--spice-misc); }
+.main-card-card:hover { border-color: var(--spice-text); }
+.main-trackList-trackListRow:hover { background: var(--spice-tab-active) !important; }
+.main-entityHeader-title h1::before { content: "> "; }

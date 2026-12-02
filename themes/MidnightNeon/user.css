@@ -1,0 +1,8 @@
+/* Midnight Neon: dark violet base, neon accent glow, rounded everything. */
+.Root__main-view, .Root__nav-bar, .Root__right-sidebar { border-radius: 14px; }
+.main-card-card { border-radius: 14px !important; transition: box-shadow .2s, transform .2s; }
+.main-card-card:hover { transform: translateY(-3px); box-shadow: 0 8px 30px rgba(var(--spice-rgb-button), .25); }
+[data-testid="control-button-playpause"] { background: var(--spice-button) !important; color: var(--spice-main) !important; box-shadow: 0 0 20px rgba(var(--spice-rgb-button), .6); }
+.playback-bar [data-testid="progress-bar"] { --fg-color: var(--spice-button) !important; }
+.main-trackList-trackListRow:hover { background: rgba(var(--spice-rgb-button), .08) !important; }
+.main-entityHeader-title h1, .main-entityHeader-title span { text-shadow: 0 0 24px rgba(var(--spice-rgb-button), .45); }
