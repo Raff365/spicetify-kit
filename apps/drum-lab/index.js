@@ -52,9 +52,15 @@ function dlBuild(p, beats) {
     pat[keeper] = pat.hihat.replace(/X/g, "x"); pat.hihat = keeper === "ride" ? pat.hihat.replace(/[xX]/g, (c, i) => (i % 8 === 4 ? "x" : "-")) : blank;
   }
   if (p.open_hat_end) { pat.openhat = set(pat.openhat, steps - 2, "x"); pat.hihat = set(pat.hihat, steps - 2, "-"); }
-  if (p.ghost_notes) for (let i = 1; i < steps; i += 4) if (pat.snare[i + 2] === "-" && pat.snare[i] === "-") pat.snare = set(pat.snare, i + 2, "o");
+  if (p.ghost_notes) pat.snare = dlGhost(pat.snare);
   return pat;
 }
+// Quiet snare ghosts on the "a" of each beat where the snare is free.
+function dlGhost(sn) {
+  for (let i = 3; i < sn.length; i += 4) if (sn[i] === "-" && sn[i - 2] === "-" && sn[i + 1] !== "o") sn = sn.slice(0, i) + "o" + sn.slice(i + 1);
+  return sn;
+}
+const DL_GHOSTY = ["rock8", "pop", "sixteenths", "halftime", "hiphop", "breakbeat", "funk"];
 
 // Fill bar: the groove with its last beat (or last two) replaced by a fill. Written as rows over the fill's 16ths.
 const DL_FILLS = {
@@ -94,7 +100,7 @@ function dlSchema() {
 
 // The 8B model tends to say "no fills" everywhere and crash all the time. Real drummers almost always fill into the next
 // section and crash coming out of it, and keep quiet parts calmer, so fix those defaults.
-function dlTidy(p) {
+function dlTidy(p, genre = "") {
   const sparse = ["silent", "hatsonly", "kickpulse"].includes(p.groove), quiet = /intro|verse/i.test(p.name);
   const q = { ...p };
   if (!sparse && (!q.fills_at || q.fills_at === "none")) q.fills_at = "end_of_section";
@@ -102,7 +108,21 @@ function dlTidy(p) {
   if (!sparse && (!q.crashes || q.crashes === "none") && !/intro/i.test(q.name)) q.crashes = "section_start";
   if (quiet && /every/.test(q.crashes || "")) q.crashes = "section_start";
   if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.crashes === "section_start") q.crashes = "every_4_bars";
+  // The model almost never asks for ghosts; backbeat grooves outside intros/outros get them unless the genre is metal/punk/electronic.
+  if (DL_GHOSTY.includes(q.groove) && !/intro|outro/i.test(q.name) && !/metal|punk|edm|electro|techno|house|trance/i.test(genre)) q.ghost_notes = true;
   return q;
+}
+// Saved songs from before ghost defaults: add ghosts to their stored patterns once.
+function dlUpgrade(g) {
+  if (!g || g.ghosts) return g;
+  g.parts = (g.parts || []).map((p) => {
+    const q = dlTidy(p, g.genre);
+    if (!q.ghost_notes || p.ghost_notes) return p;
+    const pattern = { ...p.pattern, snare: dlGhost(p.pattern.snare) };
+    return { ...p, ghost_notes: true, pattern, fillPat: p.fillPat && dlFill(pattern, p.fill_style) };
+  });
+  g.ghosts = 1;
+  return g;
 }
 
 async function dlAskGroove(model, meta, an) {
@@ -129,9 +149,9 @@ fills: one or two sentences on the song's typical fills. tips: 3 short practice 
     messages: [{ role: "system", content: "You are a session drummer who knows a huge range of recordings. Reply with JSON only." }, { role: "user", content: user }] }) });
   if (!r.ok) throw new Error(`Ollama ${r.status}: ${(await r.text()).slice(0, 120)}`);
   const g = JSON.parse((await r.json()).message.content);
-  g.parts = (g.parts || []).filter((p) => p?.name).map(dlTidy).map((p) => { const pattern = dlBuild(p, beats); return { ...p, pattern, fillPat: p.groove === "silent" ? null : dlFill(pattern, p.fill_style) }; });
+  g.parts = (g.parts || []).filter((p) => p?.name).map((p) => dlTidy(p, g.genre)).map((p) => { const pattern = dlBuild(p, beats); return { ...p, pattern, fillPat: p.groove === "silent" ? null : dlFill(pattern, p.fill_style) }; });
   if (!g.parts.length) throw new Error("The model returned no drum parts. Try again.");
-  g.steps = steps; g.beats = beats; g.v = 2;
+  g.steps = steps; g.beats = beats; g.v = 2; g.ghosts = 1;
   return g;
 }
 
@@ -362,7 +382,7 @@ function DrumLab() {
     const meta = { uri: item.uri, title: m.title, artist: m.artist_name, album: m.album_title, img: m.image_xlarge_url || m.image_large_url || m.image_url, dur: (Number(m.duration) || Spicetify.Player.getDuration()) / 1000 };
     setTrack(meta); setErr(""); setSel(null);
     const a = await dlAnalysis(item.uri); setAn(a);
-    const cached = dlGet("drumlab:" + item.uri, null)?.v === 2 ? dlGet("drumlab:" + item.uri, null) : null;
+    const cached = dlGet("drumlab:" + item.uri, null)?.v === 2 ? dlUpgrade(dlGet("drumlab:" + item.uri, null)) : null;
     if (cached && !force) { setGroove(cached); return; }
     setGroove(null);
     if (!force && !dlGet("drumlab:auto", true)) return;
