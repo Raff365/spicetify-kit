@@ -2,9 +2,24 @@
 // The grooves are the model's best guess for the song and style, not transcribed from the audio (Spotify audio can't be read).
 const DL = Spicetify.React, dh = DL.createElement;
 const DL_OLLAMA = "http://localhost:11434";
-const DL_ROWS = [["crash", "Crash"], ["ride", "Ride"], ["openhat", "Open hat"], ["hihat", "Hi-hat"], ["tom", "Hi tom"], ["floor", "Floor tom"], ["snare", "Snare"], ["kick", "Kick"]];
+const DL_ROWS = [["crash", "Crash"], ["ride", "Ride"], ["bell", "Bell"], ["openhat", "Open hat"], ["hihat", "Hi-hat"], ["tom", "Hi tom"], ["floor", "Floor tom"], ["snare", "Snare"], ["kick", "Kick"]];
 const dlGet = (k, d) => { try { return JSON.parse(Spicetify.LocalStorage.get(k)) ?? d; } catch { return d; } };
 const dlSet = (k, v) => Spicetify.LocalStorage.set(k, JSON.stringify(v));
+// Saved songs live in IndexedDB: Spotify does not keep window.localStorage across restarts reliably.
+// Songs saved to localStorage by older versions are copied over on first open.
+const dlReq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const dlDb = new Promise((res, rej) => { const r = indexedDB.open("drum-lab", 1); r.onupgradeneeded = () => r.result.createObjectStore("songs"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })
+  .then((db) => new Promise((res) => {
+    const tx = db.transaction("songs", "readwrite"), st = tx.objectStore("songs");
+    for (const k of Object.keys(localStorage)) if (k.startsWith("drumlab:spotify:")) { const g = dlGet(k, null); if (g) st.add(g, k.slice(8)).onerror = (e) => { e.preventDefault(); e.stopPropagation(); }; }
+    tx.oncomplete = tx.onerror = tx.onabort = () => res(db);
+  }));
+const dlSongGet = async (uri) => dlReq((await dlDb).transaction("songs").objectStore("songs").get(uri));
+const dlSongPut = async (uri, g) => dlReq((await dlDb).transaction("songs", "readwrite").objectStore("songs").put(g, uri));
+async function dlSongAll() {
+  const st = (await dlDb).transaction("songs").objectStore("songs"), [keys, vals] = await Promise.all([dlReq(st.getAllKeys()), dlReq(st.getAll())]);
+  return keys.map((uri, i) => ({ uri, g: vals[i] }));
+}
 const dlFmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const DL_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -51,6 +66,9 @@ function dlBuild(p, beats) {
   if (keeper && keeper !== "hihat" && /[xXo]/.test(pat.hihat) && !g.ride) {
     pat[keeper] = pat.hihat.replace(/X/g, "x"); pat.hihat = keeper === "ride" ? pat.hihat.replace(/[xX]/g, (c, i) => (i % 8 === 4 ? "x" : "-")) : blank;
   }
+  // Bell (ride bell / cowbell) replaces the ride on the steps it plays.
+  const bell = { quarter_notes: "x---", offbeats: "--x-", eighths: "x-x-" }[p.bell];
+  if (bell && p.groove !== "silent") { pat.bell = bell.repeat(beats); pat.ride = [...pat.ride].map((c, i) => (pat.bell[i] === "x" ? "-" : c)).join(""); }
   if (p.open_hat_end) { pat.openhat = set(pat.openhat, steps - 2, "x"); pat.hihat = set(pat.hihat, steps - 2, "-"); }
   if (p.ghost_notes) pat.snare = dlGhost(pat.snare);
   return pat;
@@ -89,11 +107,12 @@ function dlChar(part, b, st, row) {
 function dlSchema() {
   return { type: "object", required: ["genre", "feel", "bpm", "difficulty", "parts", "map", "fills", "tips"], properties: {
     genre: { type: "string" }, feel: { type: "string" }, bpm: { type: "number" }, difficulty: { type: "integer" },
-    parts: { type: "array", items: { type: "object", required: ["name", "groove", "timekeeper", "crashes", "fills_at", "fill_style", "open_hat_end", "ghost_notes", "notes"], properties: {
+    parts: { type: "array", items: { type: "object", required: ["name", "groove", "timekeeper", "crashes", "fills_at", "fill_style", "bell", "open_hat_end", "ghost_notes", "notes"], properties: {
       name: { type: "string" }, groove: { type: "string", enum: Object.keys(DL_GROOVES) }, timekeeper: { type: "string", enum: ["hihat", "openhat", "ride"] },
       crashes: { type: "string", enum: ["none", "section_start", "every_8_bars", "every_4_bars", "every_2_bars", "every_bar"] },
       fills_at: { type: "string", enum: ["none", "end_of_section", "every_8_bars", "every_4_bars", "every_2_bars"] },
       fill_style: { type: "string", enum: Object.keys(DL_FILLS) },
+      bell: { type: "string", enum: ["none", "quarter_notes", "offbeats", "eighths"] },
       open_hat_end: { type: "boolean" }, ghost_notes: { type: "boolean" }, notes: { type: "string" } } } },
     map: { type: "array", items: { type: "string" } }, fills: { type: "string" }, tips: { type: "array", items: { type: "string" } } } };
 }
@@ -108,6 +127,9 @@ function dlTidy(p, genre = "") {
   if (!sparse && (!q.crashes || q.crashes === "none") && !/intro/i.test(q.name)) q.crashes = "section_start";
   if (quiet && /every/.test(q.crashes || "")) q.crashes = "section_start";
   if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.crashes === "section_start") q.crashes = "every_4_bars";
+  if (!["hihat", "openhat", "ride"].includes(q.timekeeper)) q.timekeeper = "hihat";
+  // The model rarely leaves the hi-hat; rock choruses usually ride.
+  if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.timekeeper === "hihat" && /rock|alt|indie|grunge|punk|emo|metal/i.test(genre) && !sparse) q.timekeeper = "ride";
   // The model almost never asks for ghosts; backbeat grooves outside intros/outros get them unless the genre is metal/punk/electronic.
   if (DL_GHOSTY.includes(q.groove) && !/intro|outro/i.test(q.name) && !/metal|punk|edm|electro|techno|house|trance/i.test(genre)) q.ghost_notes = true;
   return q;
@@ -135,7 +157,8 @@ ${secs ? `Sections Spotify detected (louder usually means chorus):\n${secs}` : "
 Describe how the drummer plays this exact song, section by section. Use what you know about the recording; if unsure, go by its style and tempo.
 Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). For each part pick:
 - groove, one of: ${Object.entries(DL_GROOVES).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
-- timekeeper: hihat, openhat (washy/loud) or ride
+- timekeeper: hihat, openhat (washy/loud) or ride. Many rock/pop/indie choruses, bridges and outros move from hi-hat to the ride; jazz and lots of ballads ride throughout. Pick ride whenever the drummer rides.
+- bell: ride bell or cowbell hits. quarter_notes (on every beat), offbeats (on the "and"s), eighths, none
 - crashes: when the crash hits beat 1. section_start = only the first bar of the section (most parts), every_4_bars or every_8_bars = at each phrase (big choruses), every_2_bars/every_bar = very loud parts, none = no crash (quiet intros, sparse verses)
 - fills_at: end_of_section = a fill in the last bar leading into the next section (most parts), every_4_bars/every_8_bars = also at the end of each phrase (busy drummers), none = no fills
 - fill_style, one of: ${Object.entries(DL_FILLS).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
@@ -166,8 +189,8 @@ function dlAudio() {
   if (dlCtx.state === "suspended") dlCtx.resume();
   return dlCtx;
 }
-function dlHit(kind, vel = 1) {
-  const c = dlAudio(), t = c.currentTime, out = c.createGain(); out.connect(c.destination);
+function dlHit(kind, vel = 1, when = 0) {
+  const c = dlAudio(), t = Math.max(c.currentTime, when), out = c.createGain(); out.connect(c.destination);
   const env = (g, peak, dur) => { g.gain.setValueAtTime(peak * vel, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); };
   const tone = (f0, f1, dur, peak) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, peak, dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur); };
   const noise = (type, freq, dur, peak, q = 1) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = dlNoise; f.type = type; f.frequency.value = freq; f.Q.value = q; env(g, peak, dur); s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + dur); };
@@ -176,6 +199,7 @@ function dlHit(kind, vel = 1) {
     snare: () => { noise("bandpass", 1800, 0.18, 0.7, 0.8); tone(220, 160, 0.1, 0.35); },
     hihat: () => noise("highpass", 8000, 0.05, 0.35),
     openhat: () => noise("highpass", 7500, 0.3, 0.3),
+    bell: () => { tone(1250, 1240, 0.7, 0.22); tone(1870, 1860, 0.5, 0.12); },
     ride: () => { noise("bandpass", 5200, 0.45, 0.22, 3); tone(620, 600, 0.4, 0.05); },
     crash: () => noise("highpass", 4500, 1.3, 0.45),
     tom: () => tone(240, 130, 0.3, 0.7),
@@ -191,7 +215,7 @@ const DL_PX = 150, DL_RH = 54;
 const DL_LAYERS = [
   { name: "Kick", rows: ["kick"] },
   { name: "Snare", rows: ["kick", "snare"] },
-  { name: "Cymbals", rows: ["kick", "snare", "hihat", "openhat", "ride", "crash"] },
+  { name: "Cymbals", rows: ["kick", "snare", "hihat", "openhat", "ride", "bell", "crash"] },
   { name: "Full groove", rows: null },
 ];
 const DL_NAME = Object.fromEntries(DL_ROWS.map(([k, l]) => [k, l.toLowerCase()]));
@@ -215,6 +239,7 @@ function dlCaption(part, layer) {
     const keep = ["ride", "hihat", "openhat"].find((k) => dlHas(P[k])), out = [];
     if (dlHas(P.crash)) out.push(P.crash[0] !== "-" ? "Crash on 1" : `Crash ${dlSay(P.crash)}`);
     if (keep) out.push(`${DL_NAME[keep]} ${dlSay(P[keep])}`);
+    if (dlHas(P.bell)) out.push(`bell ${dlSay(P.bell)}`);
     return out.length ? out.join(", then ").replace(/^./, (c) => c.toUpperCase()) : "No cymbals in this part.";
   }
   return part.notes;
@@ -236,9 +261,9 @@ function dlBeat(a, bpb, k) {
 
 // Every song with saved drum parts, newest first. Click one to play it.
 function DlSaved({ cur, onPick }) {
-  const songs = Object.keys(localStorage).filter((k) => k.startsWith("drumlab:spotify:"))
-    .map((k) => { const g = dlGet(k, null); return g?.v === 2 && { uri: k.slice(8), g }; }).filter(Boolean)
-    .sort((a, b) => (b.g.saved || 0) - (a.g.saved || 0));
+  const [songs, setSongs] = DL.useState(null);
+  DL.useEffect(() => { dlSongAll().then((l) => setSongs(l.filter((s) => s.g?.v === 2).sort((a, b) => (b.g.saved || 0) - (a.g.saved || 0)))).catch(() => setSongs([])); }, []);
+  if (!songs) return null;
   if (!songs.length) return dh("div", { className: "dl-saved-empty" }, "No saved songs yet. Each song you open is saved here.");
   return dh("div", { className: "dl-saved" },
     dh("h4", null, `Saved songs (${songs.length})`),
@@ -255,7 +280,7 @@ function DlKit({ hits }) {
   return dh("svg", { className: "dl-kit", viewBox: "0 0 420 240" },
     dh("g", { className: "dk-d" + on("kick") }, dh("rect", { x: 150, y: 140, width: 120, height: 84, rx: 14 }), dh("text", { x: 210, y: 192 }, "KICK")),
     drum("tom", 210, 100, 32, "TOM"), drum("snare", 108, 172, 38, "SNARE"), drum("floor", 330, 180, 44, "FLOOR"),
-    cym("hihat", 42, 118, 36, "HATS"), cym("crash", 112, 52, 46, "CRASH"), cym("ride", 336, 66, 54, "RIDE"));
+    cym("hihat", 42, 118, 36, "HATS"), cym("crash", 112, 52, 46, "CRASH"), cym("ride", 336, 66, 54, "RIDE"), cym("bell", 336, 66, 15, ""));
 }
 
 const dlCss = `
@@ -373,7 +398,7 @@ function DrumLab() {
   const [edit, setEdit] = DL.useState(false);
   const [list, setList] = DL.useState(false);
   const model = dlGet("localai:model", "qwen3:8b");
-  const last = DL.useRef({ key: null, i: -1 }), opts = DL.useRef({}), laneRef = DL.useRef(null);
+  const sched = DL.useRef({ upTo: null }), last = DL.useRef({ key: null, i: -1 }), opts = DL.useRef({}), laneRef = DL.useRef(null);
   opts.current = { sound, click, groove, sel, an, layer };
 
   const load = DL.useCallback(async (force = false) => {
@@ -382,12 +407,14 @@ function DrumLab() {
     const meta = { uri: item.uri, title: m.title, artist: m.artist_name, album: m.album_title, img: m.image_xlarge_url || m.image_large_url || m.image_url, dur: (Number(m.duration) || Spicetify.Player.getDuration()) / 1000 };
     setTrack(meta); setErr(""); setSel(null);
     const a = await dlAnalysis(item.uri); setAn(a);
-    const cached = dlGet("drumlab:" + item.uri, null)?.v === 2 ? dlUpgrade(dlGet("drumlab:" + item.uri, null)) : null;
+    const stored = await dlSongGet(item.uri).catch(() => null), old = stored && !stored.ghosts;
+    const cached = stored?.v === 2 ? dlUpgrade(stored) : null;
+    if (cached && old) dlSongPut(item.uri, cached).catch(() => {});
     if (cached && !force) { setGroove(cached); return; }
     setGroove(null);
     if (!force && !dlGet("drumlab:auto", true)) return;
     setBusy(true);
-    try { const g = await dlAskGroove(model, meta, a); g.meta = { title: meta.title, artist: meta.artist, img: meta.img }; g.saved = Date.now(); dlSet("drumlab:" + item.uri, g); if (Spicetify.Player.data?.item?.uri === item.uri) setGroove(g); }
+    try { const g = await dlAskGroove(model, meta, a); g.meta = { title: meta.title, artist: meta.artist, img: meta.img }; g.saved = Date.now(); dlSongPut(item.uri, g).catch(() => {}); if (Spicetify.Player.data?.item?.uri === item.uri) setGroove(g); }
     catch (e) { setErr(String(e.message || e).includes("Failed to fetch") ? "OLLAMA_DOWN" : String(e.message || e)); }
     setBusy(false);
   }, [model]);
@@ -405,18 +432,35 @@ function DrumLab() {
       let i, frac;
       if (a?.beats?.length) { i = dlIdx(a.beats, t); if (i < 0) { i = 0; frac = 0; } else frac = Math.min(0.999, (t - a.beats[i].start) / a.beats[i].duration); }
       else { const bp = t * bpm / 60; i = Math.floor(bp); frac = bp % 1; }
+      // Sounds are scheduled on the audio clock 120 ms ahead, so 16ths stay even instead of snapping to animation frames.
+      const sch = sched.current, LA = 0.12;
+      if (!playing || (!c && !(s && g))) sch.upTo = null;
+      else {
+        const now = dlAudio().currentTime, lyRows = DL_LAYERS[ly].rows;
+        if (sch.upTo === null || t < sch.upTo - LA - 0.05 || t > sch.upTo + 0.5) sch.upTo = t - 0.001; // start or seek
+        const beatAt = (k) => (a?.beats?.length ? a.beats[k] : k >= 0 && { start: (k * 60) / bpm, duration: 60 / bpm });
+        let k = a?.beats?.length ? Math.max(0, dlIdx(a.beats, sch.upTo)) : Math.max(0, Math.floor((sch.upTo * bpm) / 60));
+        for (let b; (b = beatAt(k)) && b.start <= t + LA; k++) {
+          const inf = dlBeat(a, bpb, k) || { inBar: 0, sec: -1, barInSec: 0, barsInSec: 8 }, pt = g ? dlPart(g, sl, inf.sec) : null;
+          for (let u = 0; u < 4; u++) {
+            const et = b.start + (u * b.duration) / 4;
+            if (et <= sch.upTo || et > t + LA) continue;
+            const when = now + et - t;
+            if (c && u === 0) dlHit(inf.inBar === 0 ? "clickhi" : "click", 1, when);
+            if (s && pt) for (const [r] of DL_ROWS) if (!lyRows || lyRows.includes(r)) { const ch = dlChar(pt, inf, inf.inBar * 4 + u, r); if (ch && ch !== "-") dlHit(r, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75, when); }
+          }
+        }
+        sch.upTo = t + LA;
+      }
       const lane = laneRef.current;
       if (lane && lane.dataset.o) lane.style.transform = `translateX(${lane.parentNode.clientWidth * 0.38 - (i + frac - Number(lane.dataset.o)) * DL_PX}px)`;
       const sub = Math.floor(frac * 4), key = i * 4 + sub;
       if (key === last.current.key) return;
-      const info = dlBeat(a, bpb, i) || { inBar: 0, sec: -1, barInSec: 0, barsInSec: 8 }, newBeat = i !== last.current.i;
+      const info = dlBeat(a, bpb, i) || { inBar: 0, sec: -1, barInSec: 0, barsInSec: 8 };
       last.current = { key, i };
       const part = g ? dlPart(g, sl, info.sec) : null, step = info.inBar * 4 + sub, rows = DL_LAYERS[ly].rows;
       const hits = part && playing ? DL_ROWS.map(([k]) => k).filter((k) => (!rows || rows.includes(k)) && /[xXo]/.test(dlChar(part, info, step, k) || "-")) : [];
       setPos({ i, sub, step, beat: info.inBar, sec: info.sec, t, hits });
-      if (!playing) return;
-      if (c && newBeat) dlHit(info.inBar === 0 ? "clickhi" : "click");
-      if (s) for (const k of hits) { const ch = dlChar(part, info, step, k); dlHit(k, ch === "X" ? 1 : ch === "o" ? 0.3 : 0.75); }
     };
     loop();
     return () => cancelAnimationFrame(raf);
@@ -428,10 +472,10 @@ function DrumLab() {
     const cycle = { "-": "x", x: "X", X: "o", o: "-" }, p = part.pattern[row];
     const np = p.slice(0, i) + cycle[p[i]] + p.slice(i + 1);
     const g = { ...groove, parts: groove.parts.map((q) => q === part ? { ...q, pattern: { ...q.pattern, [row]: np }, fillPat: q.fillPat && dlFill({ ...q.pattern, [row]: np }, q.fill_style) } : q) };
-    setGroove(g); dlSet("drumlab:" + track.uri, g); dlHit(row);
+    setGroove(g); dlSongPut(track.uri, g).catch(() => {}); dlHit(row);
   };
   const copyTab = () => {
-    const short = { crash: "CR", ride: "RD", openhat: "OH", hihat: "HH", tom: "T1", floor: "FT", snare: "SN", kick: "BD" };
+    const short = { crash: "CR", ride: "RD", bell: "BL", openhat: "OH", hihat: "HH", tom: "T1", floor: "FT", snare: "SN", kick: "BD" };
     const txt = `${track.title} - ${track.artist} | ${part.name} | ${Math.round(an?.track?.tempo || groove.bpm)} BPM\n` +
       DL_ROWS.filter(([k]) => /[xXo]/.test(part.pattern[k])).map(([k]) => `${short[k]}|${part.pattern[k].match(/.{4}/g).join("|")}|`).join("\n");
     Spicetify.Platform?.ClipboardAPI?.copy?.(txt) ?? navigator.clipboard.writeText(txt);
