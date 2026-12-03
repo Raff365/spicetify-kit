@@ -3,6 +3,6 @@
   "description": "Drum along to any song: beat-synced groove grid, section map, synth drum playback and metronome. Grooves written by a local Ollama model.",
   "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><ellipse cx=\"12\" cy=\"9\" rx=\"9\" ry=\"3.5\"/><path d=\"M3 9v6c0 1.9 4 3.5 9 3.5s9-1.6 9-3.5V9M6 2l4 6M18 2l-4 6\"/></svg>",
   "active-icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"><ellipse cx=\"12\" cy=\"9\" rx=\"9\" ry=\"3.5\"/><path d=\"M3 9v6c0 1.9 4 3.5 9 3.5s9-1.6 9-3.5V9M6 2l4 6M18 2l-4 6\"/></svg>",
-  "subfiles": [],
+  "subfiles": ["songs.js"],
   "subfiles_extension": []
 }

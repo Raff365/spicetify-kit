@@ -34,6 +34,7 @@ async function dlAnalysis(uri) {
 // exact pattern, because small local models are bad at writing step strings but good at choosing labels.
 const DL_GROOVES = {
   rock8: { desc: "straight 8th rock", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X-----x-X-------" },
+  basic: { desc: "basic rock: kick on 1 and 3", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X-------X-------" },
   pop: { desc: "pop/rock with busier kick", hihat: "x-x-x-x-x-x-x-x-", snare: "----X-------X---", kick: "X------xX-x-----" },
   sixteenths: { desc: "driving 16th hats", hihat: "xxxxxxxxxxxxxxxx", snare: "----X-------X---", kick: "X-----x-X-----x-" },
   fouronfloor: { desc: "four on the floor dance/disco", hihat: "x---x---x---x---", openhat: "--x---x---x---x-", snare: "----X-------X---", kick: "X---X---X---X---" },
@@ -78,7 +79,7 @@ function dlGhost(sn) {
   for (let i = 3; i < sn.length; i += 4) if (sn[i] === "-" && sn[i - 2] === "-" && sn[i + 1] !== "o") sn = sn.slice(0, i) + "o" + sn.slice(i + 1);
   return sn;
 }
-const DL_GHOSTY = ["rock8", "pop", "sixteenths", "halftime", "hiphop", "breakbeat", "funk"];
+const DL_GHOSTY = ["rock8", "basic", "pop", "sixteenths", "halftime", "hiphop", "breakbeat", "funk"];
 
 // Fill bar: the groove with its last beat (or last two) replaced by a fill. Written as rows over the fill's 16ths.
 const DL_FILLS = {
@@ -128,8 +129,8 @@ function dlTidy(p, genre = "") {
   if (quiet && /every/.test(q.crashes || "")) q.crashes = "section_start";
   if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.crashes === "section_start") q.crashes = "every_4_bars";
   if (!["hihat", "openhat", "ride"].includes(q.timekeeper)) q.timekeeper = "hihat";
-  // The model rarely leaves the hi-hat; rock choruses usually ride.
-  if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.timekeeper === "hihat" && /rock|alt|indie|grunge|punk|emo|metal/i.test(genre) && !sparse) q.timekeeper = "ride";
+  // The model rarely opens up; loud rock choruses usually move to a washy open hat.
+  if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.timekeeper === "hihat" && /rock|alt|indie|grunge|punk|emo|metal/i.test(genre) && !sparse) q.timekeeper = "openhat";
   // The model almost never asks for ghosts; backbeat grooves outside intros/outros get them unless the genre is metal/punk/electronic.
   if (DL_GHOSTY.includes(q.groove) && !/intro|outro/i.test(q.name) && !/metal|punk|edm|electro|techno|house|trance/i.test(genre)) q.ghost_notes = true;
   return q;
@@ -147,18 +148,69 @@ function dlUpgrade(g) {
   return g;
 }
 
-async function dlAskGroove(model, meta, an) {
+// One library song as a short line for the prompt.
+const dlExample = (s) => `${s.artist} - ${s.title} (${s.genre}, ${s.bpm} BPM): ` + s.parts.map((p) =>
+  `${p.name} ${p.groove} ${p.timekeeper}${p.bell !== "none" ? ` bell ${p.bell}` : ""}${p.ghost_notes ? " ghosts" : ""} crash ${p.crashes}`).join("; ");
+// Reference songs for an unknown song: the same artist first, then the closest tempos.
+function dlExamples(meta, bpm, skip) {
+  const pool = DL_SONGS.filter((s) => s !== skip), a = dlNorm(meta.artist);
+  const same = pool.filter((s) => a && (a.includes(dlNorm(s.artist)) || dlNorm(s.artist).includes(a))).slice(0, 3);
+  const near = bpm ? pool.filter((s) => !same.includes(s)).sort((x, y) => Math.abs(x.bpm - bpm) - Math.abs(y.bpm - bpm)).slice(0, 6 - same.length) : [];
+  return [...same, ...near];
+}
+// Section map without the model: first/last to Intro/Outro, loud sections to the chorus (or last part), quiet ones to the verse.
+function dlGuessMap(parts, an) {
+  const secs = an?.sections || [], names = parts.map((p) => p.name), find = (re) => names.find((n) => re.test(n));
+  if (!secs.length) return names;
+  const mid = secs.map((x) => x.loudness).sort((x, y) => x - y)[secs.length >> 1];
+  const loud = find(/^chorus/i) || names[names.length - 1], quiet = find(/verse/i) || names.find((n) => !/intro|outro/i.test(n)) || names[0];
+  return secs.map((x, i) => (i === 0 && find(/intro/i)) || (i === secs.length - 1 && find(/outro/i)) || (x.loudness >= mid ? loud : quiet));
+}
+
+// A song in the library: its parts are known, so the model only maps them to Spotify's sections and writes the notes.
+async function dlKnownGroove(model, meta, an, song) {
+  const beats = an?.track?.time_signature || 4, steps = beats * 4, names = song.parts.map((p) => p.name);
+  const secs = (an?.sections || []).map((s, i) => `${i + 1}. ${dlFmt(s.start)}-${dlFmt(s.start + s.duration)} loudness ${s.loudness.toFixed(1)} dB`).join("\n");
+  const g = { genre: song.genre, bpm: song.bpm, feel: DL_GROOVES[song.parts.find((p) => p.groove !== "silent")?.groove || "rock8"].desc, difficulty: 2, fills: "", tips: [], map: null, known: true };
+  let notes = [];
+  try {
+    const user = `Song: "${meta.title}" by ${meta.artist}. Its drum parts are known: ${dlExample(song)}.
+${secs ? `Sections Spotify detected (louder usually means chorus):\n${secs}\nmap: exactly ${an.sections.length} entries, the part name for each section in order.` : "map: the order the parts are played in."}
+notes: one or two sentences per part, in this order: ${names.join(", ")}, on what the drums do there in this song.
+fills: one or two sentences on the song's typical fills. tips: 3 short practice tips. difficulty 1-5. feel: e.g. "straight 8ths rock".`;
+    const r = await fetch(DL_OLLAMA + "/api/chat", { method: "POST", body: JSON.stringify({
+      model, stream: false, think: false, options: { temperature: 0.4, num_ctx: 4096 },
+      format: { type: "object", required: ["map", "notes", "fills", "tips", "difficulty", "feel"], properties: {
+        map: { type: "array", items: { type: "string", enum: names } }, notes: { type: "array", items: { type: "string" } },
+        fills: { type: "string" }, tips: { type: "array", items: { type: "string" } }, difficulty: { type: "integer" }, feel: { type: "string" } } },
+      messages: [{ role: "system", content: "You are a session drummer. Reply with JSON only." }, { role: "user", content: user }] }) });
+    if (r.ok) { const o = JSON.parse((await r.json()).message.content); notes = o.notes || []; delete o.notes; Object.assign(g, o); }
+  } catch {}
+  if (!Array.isArray(g.map) || (an?.sections?.length && g.map.length !== an.sections.length)) g.map = dlGuessMap(song.parts, an);
+  g.parts = song.parts.map((p, i) => {
+    const q = { ...p, notes: notes[i] || "", fill_style: /intro|verse/i.test(p.name) ? "snare_toms" : "toms_down" }, pattern = dlBuild(q, beats);
+    return { ...q, pattern, fillPat: q.groove === "silent" ? null : dlFill(pattern, q.fill_style) };
+  });
+  g.steps = steps; g.beats = beats; g.v = 2; g.ghosts = 1;
+  return g;
+}
+
+// opts.library false: ignore the song library (used by the accuracy test). opts.examples false: no reference songs in the prompt.
+async function dlAskGroove(model, meta, an, opts = {}) {
+  const known = opts.library === false ? null : dlFindSong(meta.title, meta.artist);
+  if (known) return dlKnownGroove(model, meta, an, known);
   const beats = an?.track?.time_signature || 4, steps = beats * 4;
   const secs = (an?.sections || []).map((s, i) => `${i + 1}. ${dlFmt(s.start)}-${dlFmt(s.start + s.duration)} loudness ${s.loudness.toFixed(1)} dB`).join("\n");
+  const ex = opts.examples === false ? [] : dlExamples(meta, an?.track?.tempo || opts.bpm, opts.skip);
   const user = `Song: "${meta.title}" by ${meta.artist}${meta.album ? ` (album: ${meta.album})` : ""}.
-${an ? `Measured: ${an.track.tempo.toFixed(1)} BPM, ${beats} beats per bar, key ${DL_KEYS[an.track.key] ?? "?"} ${an.track.mode ? "major" : "minor"}.` : "Tempo unknown: estimate bpm."}
+${an ? `Measured: ${an.track.tempo.toFixed(1)} BPM, ${beats} beats per bar, key ${DL_KEYS[an.track.key] ?? "?"} ${an.track.mode ? "major" : "minor"}.` : opts.bpm ? `Tempo: about ${opts.bpm} BPM, ${beats} beats per bar.` : "Tempo unknown: estimate bpm."}
 ${secs ? `Sections Spotify detected (louder usually means chorus):\n${secs}` : "No section data."}
-
+${ex.length ? `\nFor reference, how drummers play some other songs:\n${ex.map(dlExample).join("\n")}\n` : ""}
 Describe how the drummer plays this exact song, section by section. Use what you know about the recording; if unsure, go by its style and tempo.
 Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). For each part pick:
 - groove, one of: ${Object.entries(DL_GROOVES).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
-- timekeeper: hihat, openhat (washy/loud) or ride. Many rock/pop/indie choruses, bridges and outros move from hi-hat to the ride; jazz and lots of ballads ride throughout. Pick ride whenever the drummer rides.
-- bell: ride bell or cowbell hits. quarter_notes (on every beat), offbeats (on the "and"s), eighths, none
+- timekeeper: hihat (most parts), openhat (washy, loud rock choruses) or ride (jazz, swing, some bridges and solos; only when the drummer really rides).
+- bell: none for almost every song. Only for a well-known cowbell or ride-bell part: quarter_notes, offbeats (on the "and"s) or eighths.
 - crashes: when the crash hits beat 1. section_start = only the first bar of the section (most parts), every_4_bars or every_8_bars = at each phrase (big choruses), every_2_bars/every_bar = very loud parts, none = no crash (quiet intros, sparse verses)
 - fills_at: end_of_section = a fill in the last bar leading into the next section (most parts), every_4_bars/every_8_bars = also at the end of each phrase (busy drummers), none = no fills
 - fill_style, one of: ${Object.entries(DL_FILLS).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
