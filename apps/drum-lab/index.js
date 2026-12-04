@@ -80,6 +80,8 @@ function dlGhost(sn) {
   return sn;
 }
 const DL_GHOSTY = ["rock8", "basic", "pop", "sixteenths", "halftime", "hiphop", "breakbeat", "funk"];
+// Genres where ghost notes are the norm (from the song library); elsewhere the model's own pick stands.
+const DL_GHOST_GENRES = /funk|soul|r&b|rnb|jazz|blues|gospel|motown/i;
 
 // Fill bar: the groove with its last beat (or last two) replaced by a fill. Written as rows over the fill's 16ths.
 const DL_FILLS = {
@@ -131,8 +133,8 @@ function dlTidy(p, genre = "") {
   if (!["hihat", "openhat", "ride"].includes(q.timekeeper)) q.timekeeper = "hihat";
   // The model rarely opens up; loud rock choruses usually move to a washy open hat.
   if (/chorus/i.test(q.name) && !/pre/i.test(q.name) && q.timekeeper === "hihat" && /rock|alt|indie|grunge|punk|emo|metal/i.test(genre) && !sparse) q.timekeeper = "openhat";
-  // The model almost never asks for ghosts; backbeat grooves outside intros/outros get them unless the genre is metal/punk/electronic.
-  if (DL_GHOSTY.includes(q.groove) && !/intro|outro/i.test(q.name) && !/metal|punk|edm|electro|techno|house|trance/i.test(genre)) q.ghost_notes = true;
+  // The model almost never asks for ghosts; add them where the genre normally has them.
+  if (DL_GHOSTY.includes(q.groove) && !/intro|outro/i.test(q.name) && DL_GHOST_GENRES.test(genre)) q.ghost_notes = true;
   return q;
 }
 // Saved songs from before ghost defaults: add ghosts to their stored patterns once.
@@ -151,13 +153,6 @@ function dlUpgrade(g) {
 // One library song as a short line for the prompt.
 const dlExample = (s) => `${s.artist} - ${s.title} (${s.genre}, ${s.bpm} BPM): ` + s.parts.map((p) =>
   `${p.name} ${p.groove} ${p.timekeeper}${p.bell !== "none" ? ` bell ${p.bell}` : ""}${p.ghost_notes ? " ghosts" : ""} crash ${p.crashes}`).join("; ");
-// Reference songs for an unknown song: the same artist first, then the closest tempos.
-function dlExamples(meta, bpm, skip) {
-  const pool = DL_SONGS.filter((s) => s !== skip), a = dlNorm(meta.artist);
-  const same = pool.filter((s) => a && (a.includes(dlNorm(s.artist)) || dlNorm(s.artist).includes(a))).slice(0, 3);
-  const near = bpm ? pool.filter((s) => !same.includes(s)).sort((x, y) => Math.abs(x.bpm - bpm) - Math.abs(y.bpm - bpm)).slice(0, 6 - same.length) : [];
-  return [...same, ...near];
-}
 // Section map without the model: first/last to Intro/Outro, loud sections to the chorus (or last part), quiet ones to the verse.
 function dlGuessMap(parts, an) {
   const secs = an?.sections || [], names = parts.map((p) => p.name), find = (re) => names.find((n) => re.test(n));
@@ -195,17 +190,16 @@ fills: one or two sentences on the song's typical fills. tips: 3 short practice 
   return g;
 }
 
-// opts.library false: ignore the song library (used by the accuracy test). opts.examples false: no reference songs in the prompt.
+// opts.library false: ignore the song library (used by test/score.js).
 async function dlAskGroove(model, meta, an, opts = {}) {
   const known = opts.library === false ? null : dlFindSong(meta.title, meta.artist);
   if (known) return dlKnownGroove(model, meta, an, known);
   const beats = an?.track?.time_signature || 4, steps = beats * 4;
   const secs = (an?.sections || []).map((s, i) => `${i + 1}. ${dlFmt(s.start)}-${dlFmt(s.start + s.duration)} loudness ${s.loudness.toFixed(1)} dB`).join("\n");
-  const ex = opts.examples === false ? [] : dlExamples(meta, an?.track?.tempo || opts.bpm, opts.skip);
   const user = `Song: "${meta.title}" by ${meta.artist}${meta.album ? ` (album: ${meta.album})` : ""}.
 ${an ? `Measured: ${an.track.tempo.toFixed(1)} BPM, ${beats} beats per bar, key ${DL_KEYS[an.track.key] ?? "?"} ${an.track.mode ? "major" : "minor"}.` : opts.bpm ? `Tempo: about ${opts.bpm} BPM, ${beats} beats per bar.` : "Tempo unknown: estimate bpm."}
 ${secs ? `Sections Spotify detected (louder usually means chorus):\n${secs}` : "No section data."}
-${ex.length ? `\nFor reference, how drummers play some other songs:\n${ex.map(dlExample).join("\n")}\n` : ""}
+
 Describe how the drummer plays this exact song, section by section. Use what you know about the recording; if unsure, go by its style and tempo.
 Return 3 to 6 distinct parts (e.g. Intro, Verse, Pre-chorus, Chorus, Bridge, Breakdown, Outro). For each part pick:
 - groove, one of: ${Object.entries(DL_GROOVES).map(([k, v]) => `${k} (${v.desc})`).join(", ")}
