@@ -1,0 +1,8 @@
+{
+  "name": "Disc Deck",
+  "description": "Your library as 3D CD jewel cases: shelf, ring, crate and wall views, cases that open, a spinning-disc player and a Studio panel to restyle everything.",
+  "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><path d=\"M12 3a9 9 0 0 1 9 9\"/></svg>",
+  "active-icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/><path d=\"M12 3a9 9 0 0 1 9 9\"/></svg>",
+  "subfiles": [],
+  "subfiles_extension": []
+}
